@@ -125,12 +125,13 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <error.h>
 #include <lexxer.h>
 #include <global.h>
 #include <write.h>
 
-extern int yyparse();
+extern int yyparse(void);
 static FILE *myfopen(const char *name, const char *mode);
 
 static void
@@ -227,7 +228,7 @@ parseArgs(int argc, char **argv)
 	    fatal("bad argument: '%s'", *argv);
 }
 
-void
+int
 main(int argc, char **argv)
 {
     FILE *uheader, *server, *user;

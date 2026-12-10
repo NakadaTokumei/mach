@@ -56,7 +56,6 @@
  *
  */
 /*
-/*
  * File:	device/device.defs
  * Author:	Douglas Orr
  *		Feb 10, 1988
@@ -67,12 +66,12 @@
 
 #ifdef	KERNEL
 simport <kern/compat_xxx_defs.h>;	/* for obsolete routines */
-#endif	KERNEL
+#endif /* KERNEL */
 
 subsystem
 #if	KERNEL_SERVER
 	  KernelServer
-#endif	KERNEL_SERVER
+#endif /* KERNEL_SERVER */
 		       device 2800;
 
 #include <mach/std_types.defs>

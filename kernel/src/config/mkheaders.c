@@ -120,9 +120,10 @@ static char sccsid[] = "@(#)mkheaders.c	5.5 (Berkeley) 6/18/88";
 #include <config.h>
 #include <gram.h>
 
-char	*toheader();	/* forward */
 
-headers()
+
+void
+headers(void)
 {
 	register struct file_list *fl;
 
@@ -135,9 +136,8 @@ headers()
  * count all the devices of a certain type and recurse to count
  * whatever the device is connected to
  */
-do_count(dev, hname, search)
-	register char *dev, *hname;
-	int search;
+void
+do_count(char *dev, char *hname, int search)
 {
 	register struct device *dp, *mp;
 	register int count;
@@ -199,8 +199,8 @@ do_count(dev, hname, search)
 /*
  * Scan the file list to see if name is needed to bring in a file.
  */
-file_needed(name)
-	char *name;
+int
+file_needed(char *name)
 {
 	register struct file_list *fl;
 
@@ -211,12 +211,11 @@ file_needed(name)
 	return (0);
 }
 
-do_header(dev, hname, count)
-	char *dev, *hname;
-	int count;
+void
+do_header(char *dev, char *hname, int count)
 {
-	char *file, *name, *inw, *toheader(), *tomacro();
-	struct file_list *fl, *fl_head;
+	char *file, *name, *inw;
+	struct file_list *fl, *fl_head, *next;
 	FILE *inf, *outf;
 	int inc, oldcount;
 
@@ -243,16 +242,20 @@ do_header(dev, hname, count)
 			break;
 		inw = ns(inw);
 		cp = get_word(inf);
-		if (cp == 0 || cp == (char *)EOF)
+		if (cp == 0 || cp == (char *)EOF) {
+			free(inw);
 			break;
+		}
 		inc = atoi(cp);
 		if (eq(inw, name)) {
 			oldcount = inc;
 			inc = count;
 		}
 		cp = get_word(inf);
-		if (cp == (char *)EOF)
+		if (cp == (char *)EOF) {
+			free(inw);
 			break;
+		}
 		fl = (struct file_list *) malloc(sizeof *fl);
 		fl->f_fn = inw;
 		fl->f_type = inc;
@@ -261,13 +264,17 @@ do_header(dev, hname, count)
 	}
 	(void) fclose(inf);
 	if (count == oldcount) {
-		for (fl = fl_head; fl != 0; fl = fl->f_next)
-			free((char *)fl);
+		/* Save the next link before releasing the current entry. */
+		for (fl = fl_head; fl != NULL; fl = next) {
+			next = fl->f_next;
+			free(fl->f_fn);
+			free(fl);
+		}
 		return;
 	}
 	if (oldcount == -1) {
 		fl = (struct file_list *) malloc(sizeof *fl);
-		fl->f_fn = name;
+		fl->f_fn = ns(name);
 		fl->f_type = count;
 		fl->f_next = fl_head;
 		fl_head = fl;
@@ -278,10 +285,12 @@ do_header(dev, hname, count)
 		perror(file);
 		exit(1);
 	}
-	for (fl = fl_head; fl != 0; fl = fl->f_next) {
+	for (fl = fl_head; fl != NULL; fl = next) {
+		next = fl->f_next;
 		fprintf(outf, "#define %s %d\n",
 		    fl->f_fn, count ? fl->f_type : 0);
-		free((char *)fl);
+		free(fl->f_fn);
+		free(fl);
 	}
 	(void) fclose(outf);
 }
@@ -290,12 +299,13 @@ do_header(dev, hname, count)
  * convert a dev name to a .h file name
  */
 char *
-toheader(dev)
-	char *dev;
+toheader(char *dev)
 {
 	static char hbuf[300];
+	char *base = path(dev);
 
-	(void) strcpy(hbuf, path(dev));
+	(void) strcpy(hbuf, base);
+	free(base);
 	(void) strcat(hbuf, ".h");
 	return (hbuf);
 }
@@ -303,8 +313,8 @@ toheader(dev)
 /*
  * convert a dev name to a macro name
  */
-char *tomacro(dev)
-	register char *dev;
+char *
+tomacro(char *dev)
 {
 	static char mbuf[300];
 	register char *cp;

@@ -55,6 +55,7 @@
 
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <global.h>
 #include <error.h>
 
@@ -68,7 +69,7 @@ int errors = 0;
 
 extern int vfprintf(FILE *file, const char *fmt, va_list);
 
-void
+_Noreturn void
 fatal(const char *format, ...)
 {
     va_list pvar;
@@ -116,12 +117,9 @@ unix_error_string(int error_num)
     static char buffer[256];
     const char *error_mess;
 
-    if ((0 <= error_num) && (error_num < sys_nerr))
-	error_mess = sys_errlist[error_num];
-    else
-	error_mess = "strange errno";
+    error_mess = strerror(error_num);
 
-    sprintf(buffer, "%s (%d)", error_mess, error_num);
+    snprintf(buffer, sizeof(buffer), "%s (%d)", error_mess, error_num);
     return buffer;
 }
 

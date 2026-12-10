@@ -90,12 +90,9 @@ static char sccsid[] = "@(#)mkioconf.c	5.10 (Berkeley) 6/18/88";
 /*
  * build the ioconf.c file
  */
-char	*qu();
-char	*intv();
-char	*intv2();
-
 #if CONFTYPE_VAX
-vax_ioconf()
+void
+vax_ioconf(void)
 {
 	register struct device *dp, *mp, *np;
 	register int uba_n, slave;
@@ -348,10 +345,12 @@ vax_ioconf()
 #include <sun/sun_mkioconf.c>
 #else
 /* define stub to satisfy loader. These should not be called */
-sun_ioconf()
+void
+sun_ioconf(void)
 {   printf("Calling dummy version of sun_ioconf\n");
 }
-sun4c_ioconf()
+void
+sun4c_ioconf(void)
 {   printf("Calling dummy version of sun4c_ioconf\n");
 }
 #endif
@@ -448,8 +447,7 @@ static	struct	proto	*ptab[] = {
  */
 
 static struct proto *
-find_proto(str)
-	register char *str;
+find_proto(char *str)
 {
 	register struct proto *ptp;
 	register int	ptbx;
@@ -461,10 +459,8 @@ find_proto(str)
 	return(NULL);
 }
 
-dev_param(dp, str, num)
-	register struct device *dp;
-	register char *str;
-	long	num;
+void
+dev_param(struct device *dp, char *str, long num)
 {
 	register struct p_entry *entry;
 	register struct proto *ptp;
@@ -494,7 +490,8 @@ dev_param(dp, str, num)
 	yyerror("invalid parameter");
 }
 
-sqt_ioconf()
+void
+sqt_ioconf(void)
 {
 	register struct device *dp, *mp;
 	register int count;
@@ -679,7 +676,8 @@ sqt_ioconf()
 #endif	/* CONFTYPE_SQT */
 
 #if	CONFTYPE_PS2
-ps2_ioconf()
+void
+ps2_ioconf(void)
 {
 	register struct device *dp, *mp;
 	register int slave;
@@ -759,8 +757,8 @@ ps2_ioconf()
 			continue;
 		}
 		if (dp->d_flags) {
-			printf("controllers (e.g. %s%d) don't have flags, ");
-			printf("only devices do\n",
+			printf("controllers (e.g. %s%d) don't have flags, "
+			       "only devices do\n",
 			    dp->d_name, dp->d_unit);
 			continue;
 		}
@@ -856,23 +854,24 @@ ps2_ioconf()
  * allow a number of different names for the bus's on 386 machines.
  * this is purely syntatic sugar.
  */
-i386_bus(name)
-char *name;
+int
+i386_bus(char *name)
 {
 	return(eq(name,"bus") ||
 		eq(name,"mc") || eq(name,"microchannel") ||
 		eq(name,"atbus") || eq(name,"isa") || eq(name,"eisa"));
 }
-#endif	CONFTYPE_PS2
+#endif /* CONFTYPE_PS2 */
 
 #if CONFTYPE_MIPSY || CONFTYPE_MIPS
-mips_ioconf()
+void
+mips_ioconf(void)
 {
 	register struct device *dp, *mp, *np;
 	register int slave;
 	FILE *fp;
 	char buf1[64], buf2[64];
-	char *concat3();
+	
 
 	unlink(path("ioconf.c"));
 	fp = fopen(path("ioconf.c"), "w");
@@ -935,8 +934,7 @@ checkvme:
 				fprintf(fp, ", ");
 			}
 			fprintf(fp, ";\n");
-			fprintf(fp, "int (*_%sint[])() = { ", dp->d_name,
-			    dp->d_unit);
+			fprintf(fp, "int (*_%sint[])() = { ", dp->d_name);
 			ip = dp->d_vec;
 			for (;;) {
 				fprintf(fp, "%s", ip->id);
@@ -1094,8 +1092,7 @@ closefile:
 }
 
 char *
-intv2(dev)
-register struct device *dev;
+intv2(struct device *dev)
 {
 	static char buf[300];
 
@@ -1106,9 +1103,7 @@ register struct device *dev;
 }
 
 char *
-concat3(buf, p1, p2, p3)
-char *buf;
-char *p1, *p2, *p3;
+concat3(char *buf, char *p1, char *p2, char *p3)
 {
 	(void) sprintf(buf, "%s%s%s", p1, p2, p3);
 	return (buf);
@@ -1118,24 +1113,24 @@ char *p1, *p2, *p3;
 #define	DEVLEN	10
 char decl_devices[MAXDEVS][DEVLEN];
 
-declare(cp)
-register char *cp;
+void
+declare(char *cp)
 {
-	register i;
+	int i;
 
 	for (i = 0; i < MAXDEVS; i++)
 		if (decl_devices[i][0] == 0) {
-			strncpy(decl_devices, cp, DEVLEN);
+			strncpy(decl_devices[i], cp, DEVLEN);
 			return;
 		}
 	printf("device table full, fix mkioconf.c\n");
 	exit(1);
 }
 
-is_declared(cp)
-register char *cp;
+int
+is_declared(char *cp)
 {
-	register i;
+	int i;
 
 	for (i = 0; i < MAXDEVS; i++) {
 		if (decl_devices[i][0] == 0)
@@ -1147,8 +1142,8 @@ register char *cp;
 }
 #endif /* CONFTYPE_MIPSY || CONFTYPE_MIPS */
 
-char *intv(dev)
-	register struct device *dev;
+char *
+intv(struct device *dev)
 {
 	static char buf[300];
 
@@ -1164,7 +1159,7 @@ char *intv(dev)
 }
 
 char *
-qu(num)
+qu(int num)
 {
 
 	if (num == QUES)
@@ -1178,7 +1173,8 @@ qu(num)
 /*
  * For the many that do not want it
  */
-empty_ioconf()
+void
+empty_ioconf(void)
 {
 	FILE *fp;
 

@@ -245,6 +245,16 @@ extern	kern_return_t	evc_wait_clear();
 extern	kern_return_t	syscall_device_write_request();
 extern	kern_return_t	syscall_device_writev_request();
 
+/* AMD64 bring-up exposes only reviewed traps. Preserve the historical
+ * numbering and argument counts; unported services fail explicitly. */
+#ifdef AMD64_USER_TRAPS
+#define MACH_TRAP_DEFERRED(name, count) MACH_TRAP(kern_invalid, count)
+#define MACH_TRAP_STACK_DEFERRED(name, count) MACH_TRAP(kern_invalid, count)
+#else
+#define MACH_TRAP_DEFERRED(name, count) MACH_TRAP(name, count)
+#define MACH_TRAP_STACK_DEFERRED(name, count) MACH_TRAP_STACK(name, count)
+#endif
+
 mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),		/* 0 */		/* Unix */
 	MACH_TRAP(kern_invalid, 0),		/* 1 */		/* Unix */
@@ -258,10 +268,10 @@ mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),		/* 9 */		/* Unix */
 
 #if	MACH_IPC_COMPAT
-	MACH_TRAP(task_self, 0),		/* 10 */	/* obsolete */
-	MACH_TRAP(thread_reply, 0),		/* 11 */	/* obsolete */
-	MACH_TRAP(task_notify, 0),		/* 12 */	/* obsolete */
-	MACH_TRAP(thread_self, 0),		/* 13 */	/* obsolete */
+	MACH_TRAP_DEFERRED(task_self, 0),		/* 10 */	/* obsolete */
+	MACH_TRAP_DEFERRED(thread_reply, 0),		/* 11 */	/* obsolete */
+	MACH_TRAP_DEFERRED(task_notify, 0),		/* 12 */	/* obsolete */
+	MACH_TRAP_DEFERRED(thread_self, 0),		/* 13 */	/* obsolete */
 #else	/* MACH_IPC_COMPAT */
 	MACH_TRAP(null_port, 0),		/* 10 */
 	MACH_TRAP(null_port, 0),		/* 11 */
@@ -271,14 +281,14 @@ mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),		/* 14 */
 	MACH_TRAP(kern_invalid, 0),		/* 15 */
 	MACH_TRAP(kern_invalid, 0),		/* 16 */
-	MACH_TRAP_STACK(evc_wait, 1),		/* 17 */
-	MACH_TRAP_STACK(evc_wait_clear, 1),	/* 18 */
+	MACH_TRAP_STACK_DEFERRED(evc_wait, 1),		/* 17 */
+	MACH_TRAP_STACK_DEFERRED(evc_wait_clear, 1),	/* 18 */
 	MACH_TRAP(kern_invalid, 0),		/* 19 */
 
 #if	MACH_IPC_COMPAT
-	MACH_TRAP(msg_send_trap, 4),		/* 20 */	/* obsolete */
-	MACH_TRAP_STACK(msg_receive_trap, 5),	/* 21 */	/* obsolete */
-	MACH_TRAP_STACK(msg_rpc_trap, 6),	/* 22 */	/* obsolete */
+	MACH_TRAP_DEFERRED(msg_send_trap, 4),		/* 20 */	/* obsolete */
+	MACH_TRAP_STACK_DEFERRED(msg_receive_trap, 5),	/* 21 */	/* obsolete */
+	MACH_TRAP_STACK_DEFERRED(msg_rpc_trap, 6),	/* 22 */	/* obsolete */
 #else	/* MACH_IPC_COMPAT */
 	MACH_TRAP(kern_invalid, 0),		/* 20 */
 	MACH_TRAP(kern_invalid, 0),		/* 21 */
@@ -302,8 +312,8 @@ mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),		/* 37 */
 	MACH_TRAP(kern_invalid, 0),		/* 38 */
 
- 	MACH_TRAP(syscall_device_writev_request, 6),	/* 39 */
- 	MACH_TRAP(syscall_device_write_request, 6),	/* 40 */
+ 	MACH_TRAP_DEFERRED(syscall_device_writev_request, 6),	/* 39 */
+ 	MACH_TRAP_DEFERRED(syscall_device_write_request, 6),	/* 40 */
 
 	MACH_TRAP(kern_invalid, 0),		/* 41 emul: init_process */
 	MACH_TRAP(kern_invalid, 0),		/* 42 */
@@ -321,54 +331,54 @@ mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),	        /* 53 emul: set_ras_address */
 	MACH_TRAP(kern_invalid, 0),	        /* 54 */
 #if	MACH_IPC_COMPAT
-	MACH_TRAP(host_self, 0),		/* 55 */
+	MACH_TRAP_DEFERRED(host_self, 0),		/* 55 */
 #else	/* MACH_IPC_COMPAT */
 	MACH_TRAP(null_port, 0),		/* 55 */
 #endif	/* MACH_IPC_COMPAT */
 	MACH_TRAP(null_port, 0),		/* 56 */
 	MACH_TRAP(kern_invalid, 0),		/* 57 */
 	MACH_TRAP(kern_invalid, 0),		/* 58 */
- 	MACH_TRAP_STACK(swtch_pri, 1),		/* 59 */
+ 	MACH_TRAP_STACK_DEFERRED(swtch_pri, 1),		/* 59 */
 
-	MACH_TRAP_STACK(swtch, 0),		/* 60 */
-	MACH_TRAP_STACK(thread_switch, 3),	/* 61 */
+	MACH_TRAP_STACK_DEFERRED(swtch, 0),		/* 60 */
+	MACH_TRAP_STACK_DEFERRED(thread_switch, 3),	/* 61 */
 	MACH_TRAP(kern_invalid, 0),		/* 62 */
 	MACH_TRAP(kern_invalid, 0),		/* 63 */
-	MACH_TRAP(syscall_vm_map, 11),			/* 64 */
-	MACH_TRAP(syscall_vm_allocate, 4),		/* 65 */
-	MACH_TRAP(syscall_vm_deallocate, 3),		/* 66 */
+	MACH_TRAP_DEFERRED(syscall_vm_map, 11),			/* 64 */
+	MACH_TRAP_DEFERRED(syscall_vm_allocate, 4),		/* 65 */
+	MACH_TRAP_DEFERRED(syscall_vm_deallocate, 3),		/* 66 */
 	MACH_TRAP(kern_invalid, 0),			/* 67 */
-	MACH_TRAP(syscall_task_create, 3),		/* 68 */
-	MACH_TRAP(syscall_task_terminate, 1),		/* 69 */
+	MACH_TRAP_DEFERRED(syscall_task_create, 3),		/* 68 */
+	MACH_TRAP_DEFERRED(syscall_task_terminate, 1),		/* 69 */
 
-	MACH_TRAP(syscall_task_suspend, 1),		/* 70 */
-	MACH_TRAP(syscall_task_set_special_port, 3),	/* 71 */
-	MACH_TRAP(syscall_mach_port_allocate, 3),	/* 72 */
-	MACH_TRAP(syscall_mach_port_deallocate, 2),	/* 73 */
-	MACH_TRAP(syscall_mach_port_insert_right, 4),	/* 74 */
-	MACH_TRAP(syscall_mach_port_allocate_name, 3),	/* 75 */
-	MACH_TRAP(syscall_thread_depress_abort, 1),	/* 76 */
+	MACH_TRAP_DEFERRED(syscall_task_suspend, 1),		/* 70 */
+	MACH_TRAP_DEFERRED(syscall_task_set_special_port, 3),	/* 71 */
+	MACH_TRAP_DEFERRED(syscall_mach_port_allocate, 3),	/* 72 */
+	MACH_TRAP_DEFERRED(syscall_mach_port_deallocate, 2),	/* 73 */
+	MACH_TRAP_DEFERRED(syscall_mach_port_insert_right, 4),	/* 74 */
+	MACH_TRAP_DEFERRED(syscall_mach_port_allocate_name, 3),	/* 75 */
+	MACH_TRAP_DEFERRED(syscall_thread_depress_abort, 1),	/* 76 */
 	MACH_TRAP(kern_invalid, 0),		/* 77 */
 	MACH_TRAP(kern_invalid, 0),		/* 78 */
 	MACH_TRAP(kern_invalid, 0),		/* 79 */
 
 #if	NET_ATM
-	MACH_TRAP(mk_update,3),                       /* 80 */
-	MACH_TRAP(mk_lookup,2),                       /* 81 */
-	MACH_TRAP_STACK(mk_endpoint_allocate,4),      /* 82 */
-	MACH_TRAP_STACK(mk_endpoint_deallocate,1),    /* 83 */
-	MACH_TRAP(mk_buffer_allocate,2),              /* 84 */
-	MACH_TRAP(mk_buffer_deallocate,2),            /* 85 */
-	MACH_TRAP_STACK(mk_connection_open,4),        /* 86 */
-	MACH_TRAP_STACK(mk_connection_accept,3),      /* 87 */
-	MACH_TRAP_STACK(mk_connection_close,1),       /* 88 */
-	MACH_TRAP_STACK(mk_multicast_add,4),          /* 89 */
-	MACH_TRAP_STACK(mk_multicast_drop,4),         /* 90 */
-	MACH_TRAP(mk_endpoint_status,3),              /* 91 */
-	MACH_TRAP_STACK(mk_send,3),                   /* 92 */
-	MACH_TRAP_STACK(mk_receive,2),                /* 93 */
-	MACH_TRAP_STACK(mk_rpc,4),                    /* 94 */
-	MACH_TRAP_STACK(mk_select,3),                 /* 95 */
+	MACH_TRAP_DEFERRED(mk_update,3),                       /* 80 */
+	MACH_TRAP_DEFERRED(mk_lookup,2),                       /* 81 */
+	MACH_TRAP_STACK_DEFERRED(mk_endpoint_allocate,4),      /* 82 */
+	MACH_TRAP_STACK_DEFERRED(mk_endpoint_deallocate,1),    /* 83 */
+	MACH_TRAP_DEFERRED(mk_buffer_allocate,2),              /* 84 */
+	MACH_TRAP_DEFERRED(mk_buffer_deallocate,2),            /* 85 */
+	MACH_TRAP_STACK_DEFERRED(mk_connection_open,4),        /* 86 */
+	MACH_TRAP_STACK_DEFERRED(mk_connection_accept,3),      /* 87 */
+	MACH_TRAP_STACK_DEFERRED(mk_connection_close,1),       /* 88 */
+	MACH_TRAP_STACK_DEFERRED(mk_multicast_add,4),          /* 89 */
+	MACH_TRAP_STACK_DEFERRED(mk_multicast_drop,4),         /* 90 */
+	MACH_TRAP_DEFERRED(mk_endpoint_status,3),              /* 91 */
+	MACH_TRAP_STACK_DEFERRED(mk_send,3),                   /* 92 */
+	MACH_TRAP_STACK_DEFERRED(mk_receive,2),                /* 93 */
+	MACH_TRAP_STACK_DEFERRED(mk_rpc,4),                    /* 94 */
+	MACH_TRAP_STACK_DEFERRED(mk_select,3),                 /* 95 */
 #else	/* NET_ATM */
 	MACH_TRAP(kern_invalid, 0),                   /* 80 */
 	MACH_TRAP(kern_invalid, 0),                   /* 81 */

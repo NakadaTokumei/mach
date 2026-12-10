@@ -133,7 +133,11 @@
 
 typedef struct {
 	int		mach_trap_arg_count;
+#ifdef AMD64_USER_TRAPS
+	void		(*mach_trap_function)(void);
+#else
 	int		(*mach_trap_function)();
+#endif
 	boolean_t	mach_trap_stack;
 	int		mach_trap_unused;
 } mach_trap_t;
@@ -141,9 +145,15 @@ typedef struct {
 extern mach_trap_t	mach_trap_table[];
 extern int		mach_trap_count;
 
+#ifdef AMD64_USER_TRAPS
+#define MACH_TRAP_FUNCTION(name) ((void (*)(void))(name))
+#else
+#define MACH_TRAP_FUNCTION(name) ((int (*)())(name))
+#endif
+
 #define	MACH_TRAP(name, arg_count)		\
-		{ (arg_count), (int (*)()) (name), FALSE, 0 }
+		{ (arg_count), MACH_TRAP_FUNCTION(name), FALSE, 0 }
 #define	MACH_TRAP_STACK(name, arg_count)	\
-		{ (arg_count), (int (*)()) (name), TRUE, 0 }
+		{ (arg_count), MACH_TRAP_FUNCTION(name), TRUE, 0 }
 
 #endif	_KERN_SYSCALL_SW_H_

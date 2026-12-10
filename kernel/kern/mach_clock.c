@@ -441,20 +441,21 @@ void set_timeout(telt, interval)
 {
 	spl_t			s;
 	register timer_elt_t	next;
+	unsigned long deadline;
 
 	s = splsched();
 	simple_lock(&timer_lock);
 
-	interval += elapsed_ticks;
+	deadline = elapsed_ticks + (unsigned long)interval;
 
 	for (next = (timer_elt_t)queue_first(&timer_head.chain);
 	     ;
 	     next = (timer_elt_t)queue_next((queue_entry_t)next)) {
 
-	    if (next->ticks > interval)
+	    if (next->ticks > deadline)
 		break;
 	}
-	telt->ticks = interval;
+	telt->ticks = deadline;
 	/*
 	 * Insert new timer element before 'next'
 	 * (after 'next'->prev)

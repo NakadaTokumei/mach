@@ -32,7 +32,17 @@
  * 
  */
 
-#ifdef	CROSS_COMPILE_32_TO_64_BITS
+#if defined(MIG_TARGET_I386)
+/* Wire layout of the i386 target, independent of the host's pointer size. */
+#define word_size                       4
+#define word_size_in_bits               32
+#define word_size_name                  MACH_MSG_TYPE_INTEGER_32
+#define word_size_name_string           "MACH_MSG_TYPE_INTEGER_32"
+#define sizeof_pointer                  4
+#define sizeof_mach_msg_header_t        24
+#define sizeof_mach_msg_type_long_t     12
+#define sizeof_mach_msg_type_t          4
+#elif defined(MIG_TARGET_AMD64) || defined(CROSS_COMPILE_32_TO_64_BITS)
 
 #define	word_size			8
 #define	word_size_in_bits		64

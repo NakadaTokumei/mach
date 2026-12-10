@@ -133,7 +133,9 @@ ipc_kobject_server(request)
 	mach_msg_size_t reply_size = ikm_less_overhead(8192);
 	ipc_kmsg_t reply;
 	kern_return_t kr;
+#if !defined(AMD64_IPC_BOOT) || defined(AMD64_IPC_BOOT_PORT_MIG)
 	mig_routine_t routine;
+#endif
 	ipc_port_t *destp;
 
 	reply = ikm_alloc(reply_size);
@@ -143,6 +145,11 @@ ipc_kobject_server(request)
 		return IKM_NULL;
 	}
 	ikm_init(reply, reply_size);
+#ifdef AMD64_USER_TRAPS
+	/* MIG C structs may contain LP64 alignment padding. Never expose
+	 * uninitialized kernel allocation bytes in an inline reply. */
+	bzero((char *)&reply->ikm_header, reply_size);
+#endif
 
 	/*
 	 * Initialize reply message.
@@ -177,6 +184,36 @@ ipc_kobject_server(request)
 	 * Find the server routine to call, and call it
 	 * to perform the kernel function
 	 */
+#ifdef AMD64_IPC_BOOT
+    /* Original port routines plus the selected task/thread/VM
+     * interface. Other message IDs remain unavailable.
+     * Check the LP64 ID before passing it to MIG's int-indexed lookup. */
+#ifdef AMD64_IPC_BOOT_PORT_MIG
+    {
+        extern mig_routine_t mach_port_server_routine(const mach_msg_header_t *);
+        extern mig_routine_t mach_server_routine(const mach_msg_header_t *);
+        mach_msg_id_t id = request->ikm_header.msgh_id;
+
+        routine = 0;
+        /* task_create historically accepts a NULL parent for the kernel's
+         * bootstrap. A remote invocation must instead hold a task port. */
+        if (id == 2007 && ip_kotype((ipc_port_t)request->ikm_header.msgh_remote_port) != IKOT_TASK)
+            routine = 0;
+        else if (id >= 2000 && id < 2100)
+            routine = mach_server_routine(&request->ikm_header);
+        else if (id == 3201 || (id >= 3204 && id <= 3208))
+            routine = mach_port_server_routine(&request->ikm_header);
+        if (routine != 0) {
+            (*routine)(&request->ikm_header, &reply->ikm_header);
+        } else {
+            ((mig_reply_header_t *) &reply->ikm_header)->RetCode = MIG_BAD_ID;
+        }
+    }
+#else
+    /* Diagnostic build without generated server stubs. */
+    ((mig_reply_header_t *) &reply->ikm_header)->RetCode = MIG_BAD_ID;
+#endif
+#else
     {
 	extern mig_routine_t	mach_server_routine(),
 				mach_port_server_routine(),
@@ -231,6 +268,7 @@ ipc_kobject_server(request)
 #endif	MACH_IPC_TEST
 	}
     }
+#endif /* AMD64_IPC_BOOT */
 	check_simple_locks();
 
 	/*
@@ -365,8 +403,8 @@ ipc_kobject_destroy(port)
 
 	    default:
 #if	MACH_ASSERT
-		printf("ipc_kobject_destroy: port 0x%x, kobj 0x%x, type %d\n",
-		       port, port->ip_kobject, ip_kotype(port));
+		printf("ipc_kobject_destroy: port %p, kobj %p, type %d\n",
+		       (void *) port, (void *) port->ip_kobject, ip_kotype(port));
 #endif	MACH_ASSERT
 		break;
 	}

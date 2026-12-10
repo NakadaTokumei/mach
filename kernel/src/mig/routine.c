@@ -349,34 +349,38 @@ rtPrintArg(register const argument_t *arg)
 	printf("MsgSeqno\t");
 	break;
       default:
-	if (akCheck(arg->argKind, akbRequest))
+	if (akCheck(arg->argKind, akbRequest)) {
 	    if (akCheck(arg->argKind, akbSend))
 		printf("In");
 	    else
 		printf("(In)");
-	if (akCheck(arg->argKind, akbReply))
+	}
+	if (akCheck(arg->argKind, akbReply)) {
 	    if (akCheck(arg->argKind, akbReturn))
 		printf("Out");
 	    else
 		printf("(Out)");
+	}
 	printf("\t");
     }
 
     printf("\t%s: %s", arg->argName, it->itName);
 
-    if (arg->argDeallocate != it->itDeallocate)
+    if (arg->argDeallocate != it->itDeallocate) {
 	if (arg->argDeallocate == d_YES)
 	    printf(", Dealloc");
 	else if (arg->argDeallocate == d_MAYBE)
 	    printf(", Dealloc[]");
 	else
 	    printf(", NotDealloc");
+    }
 
-    if (arg->argLongForm != it->itLongForm)
+    if (arg->argLongForm != it->itLongForm) {
 	if (arg->argLongForm)
 	    printf(", IsLong");
 	else
 	    printf(", IsNotLong");
+    }
 
     if (arg->argServerCopy)
 	printf(", ServerCopy");
@@ -492,7 +496,7 @@ rtFindSize(const argument_t *args, u_int mask)
 		size += sizeof_mach_msg_type_long_t;
 	    } else {
 #if 1
-		register bs = (it->itSize / 8); /* in bytes */
+		unsigned int bs = (it->itSize / 8); /* in bytes */
 		if (bs > sizeof_mach_msg_type_t && it->itAlignment != it->itSize)
 		    warn("Alignment: new scheme is %d old scheme was %d\n",
 			 it->itAlignment, bs);
@@ -501,7 +505,7 @@ rtFindSize(const argument_t *args, u_int mask)
 		size += sizeof_mach_msg_type_t;
 	    }
 	    if (it->itAlignment) {
-		register bs = it->itAlignment / 8; /* in bytes */
+		unsigned int bs = it->itAlignment / 8; /* in bytes */
 		size = (size + bs-1) & ~(bs-1);
 	    }
 
@@ -1382,17 +1386,19 @@ rtCheckRoutine(register routine_t *rt)
     /* Add dummy WaitTime and MsgOption arguments, if the routine
        doesn't have its own args and the user specified global values. */
 
-    if (rt->rtReplyPort == argNULL)
+    if (rt->rtReplyPort == argNULL) {
 	if (rt->rtOneWay)
 	    rtAddDummyReplyPort(rt, itZeroReplyPortType);
 	else
 	    rtAddDummyReplyPort(rt, itRealReplyPortType);
+    }
 
-    if (rt->rtMsgOption == argNULL)
+    if (rt->rtMsgOption == argNULL) {
 	if (MsgOption == strNULL)
 	    rtAddMsgOption(rt, "MACH_MSG_OPTION_NONE");
 	else
 	    rtAddMsgOption(rt, MsgOption);
+    }
 
     if ((rt->rtWaitTime == argNULL) &&
 	(WaitTime != strNULL))

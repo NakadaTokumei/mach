@@ -375,7 +375,7 @@ WriteStaticDecl(FILE *file, const ipc_type_t *it, dealloc_t dealloc,
  * and %f are recognized.
  */
 static void
-SkipVFPrintf(FILE *file, register const char *fmt, va_list pvar)
+SkipVFPrintfImpl(FILE *file, const char *fmt, va_list pvar)
 {
     if (*fmt == 0)
 	return;	/* degenerate case */
@@ -427,6 +427,17 @@ SkipVFPrintf(FILE *file, register const char *fmt, va_list pvar)
 
     /* Now format the string. */
     (void) vfprintf(file, fmt, pvar);
+}
+
+/* Each format independently refers to the original argument list. */
+static void
+SkipVFPrintf(FILE *file, const char *fmt, va_list args)
+{
+    va_list copy;
+
+    va_copy(copy, args);
+    SkipVFPrintfImpl(file, fmt, copy);
+    va_end(copy);
 }
 
 void

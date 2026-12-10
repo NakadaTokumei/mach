@@ -1153,7 +1153,7 @@ void thread_deallocate(
 	if ((thread->state & TH_SWAPPED) == 0) {
 		spl_t _s_ = splsched();
 		stack_free(thread);
-		(void) splx(s);
+		(void) splx(_s_);
 		thread_deallocate_stack++;
 	}
 	/*
@@ -1830,6 +1830,16 @@ kern_return_t thread_resume(
 
 	s = splsched();
 	thread_lock(thread);
+#ifdef AMD64_USER_TRAPS
+        /* Never schedule a new user thread before its first register state
+         * is installed. Kernel continuations are unaffected. */
+        if (thread->swap_func == thread_bootstrap_return &&
+            (!thread->pcb || !thread->pcb->user_state_valid)) {
+            thread_unlock(thread);
+            splx(s);
+            return KERN_INVALID_ARGUMENT;
+        }
+#endif
 	if (thread->user_stop_count > 0) {
 	    if (--thread->user_stop_count == 0) {
 		if (--thread->suspend_count == 0) {

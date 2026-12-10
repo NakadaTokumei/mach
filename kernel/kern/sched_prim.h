@@ -184,7 +184,9 @@ extern void	recompute_priorities();
 
 extern void	thread_bootstrap_return(void);
 extern void	thread_exception_return(void);
-#ifdef	__GNUC__
+#if defined(AMD64_SCHED_BOOT)
+extern void thread_syscall_return(kern_return_t) __attribute__((noreturn));
+#elif defined(__GNUC__)
 extern void 	__volatile__ thread_syscall_return(kern_return_t);
 #else
 extern void	thread_syscall_return(kern_return_t);

@@ -98,10 +98,10 @@ type device_t = mach_port_t
 		intran: device_t dev_port_lookup(mach_port_t)
 		outtran: mach_port_t convert_device_to_port(device_t)
 		destructor: device_deallocate(device_t)
-#endif	KERNEL_SERVER
+#endif /* KERNEL_SERVER */
 		;
 
 import <device/device_types.h>;
 import <device/net_status.h>;
 
-#endif	_DEVICE_DEVICE_TYPES_DEFS_
+#endif /* _DEVICE_DEVICE_TYPES_DEFS_ */

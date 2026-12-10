@@ -433,6 +433,10 @@ kern_return_t task_create(
 	register processor_set_t	pset;
 	int i;
 
+#ifdef AMD64_USER_TRAPS
+        if (inherit_memory && (!parent_task || parent_task->map == kernel_map))
+            return KERN_INVALID_ARGUMENT;
+#endif
 	new_task = (task_t) zalloc(task_zone);
 	if (new_task == TASK_NULL) {
 		panic("task_create: no memory for task structure");

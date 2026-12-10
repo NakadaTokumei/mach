@@ -98,6 +98,10 @@
 #include <mach/machine/vm_types.h>
 #include <mach/boolean.h>
 
+#ifdef MACH_AMD64_PMAP_H
+#include <machine/mach_pmap.h>
+#else /* Historical architecture declarations. */
+
 /*
  *	The following is a description of the interface to the
  *	machine-dependent "physical map" data structure.  The module
@@ -262,6 +266,9 @@ extern kern_return_t	pmap_attribute();	/* Get/Set special
 						 * memory attributes
 						 */
 #endif	pmap_attribute
+
+
+#endif /* MACH_AMD64_PMAP_H */
 
 /*
  * Routines defined as macros.

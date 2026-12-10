@@ -99,9 +99,8 @@ char *search_path;
  * Config builds a set of files for building a UNIX
  * system given a description of the desired system.
  */
-main(argc, argv)
-	int argc;
-	char **argv;
+int
+main(int argc, char **argv)
 {
 
 	object_directory = "..";
@@ -210,6 +209,7 @@ main(argc, argv)
         case CONFTYPE_MAC2:
 	case CONFTYPE_PC532:
 	case CONFTYPE_ALPHA:
+	case CONFTYPE_AMD64:
 		empty_ioconf();
 		break;
 
@@ -230,8 +230,7 @@ main(argc, argv)
  *	pointer to the word otherwise
  */
 char *
-get_word(fp)
-	register FILE *fp;
+get_word(FILE *fp)
 {
 	static char line[80];
 	register int ch;
@@ -267,8 +266,7 @@ get_word(fp)
  *	pointer to the word otherwise
  */
 char *
-get_rest(fp)
-	register FILE *fp;
+get_rest(FILE *fp)
 {
 	static char line[80];
 	register int ch;
@@ -290,8 +288,7 @@ get_rest(fp)
  * prepend the path to a filename
  */
 char *
-path(file)
-	char *file;
+path(char *file)
 {
 	register char *cp;
 

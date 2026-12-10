@@ -127,12 +127,12 @@
 
 #ifdef	KERNEL
 simport <kern/compat_xxx_defs.h>;	/* for obsolete routines */
-#endif	KERNEL
+#endif /* KERNEL */
 
 subsystem
 #if	KERNEL_SERVER
 	  KernelServer
-#endif	KERNEL_SERVER
+#endif /* KERNEL_SERVER */
 		       mach_host 2600;
 
 /*

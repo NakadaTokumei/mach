@@ -57,7 +57,7 @@ extern int put_num( char*, vm_size_t, int );
 
 #define INTERN(field)		(field)
 #define PUT_EXTERN(buf, val)	((buf) = (val))
-#define EXTERNALIZE(x)		(x)
+#define EXTERNALIZE(x)		((void)(x))
 #define INTERNALIZE(x)		(x)
 
 #endif

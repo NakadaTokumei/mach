@@ -90,8 +90,15 @@
  * Config.
  */
 
+#ifndef MACH_CONFIG_H
+#define MACH_CONFIG_H
+
 #include <stdio.h>
 #include <sys/types.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
 
 struct file_list {
 	struct	file_list *f_next;	
@@ -131,7 +138,7 @@ struct	idlst {
 	int	id_vec;		/* Sun interrupt vector number */
 #ifdef	luna88k
 	short	id_span;		/* ISI: distance to next vector */
-#endif	luna88k
+#endif /* luna88k */
 };
 
 struct device {
@@ -194,6 +201,7 @@ char	*conftypename;
 #define	CONFTYPE_LUNA88K	16
 #define CONFTYPE_PC532	17
 #define CONFTYPE_ALPHA	18
+#define CONFTYPE_AMD64	19
 
 /*
  * For each machine, a set of CPU's may be specified as supported.
@@ -212,7 +220,6 @@ struct platform {
 char *config_directory;
 char *object_directory;
 
-FILE *VPATHopen();
 
 /*
  * A set of options may also be specified which are like CPU types,
@@ -229,23 +236,10 @@ struct opt {
    *mkopt_tail;
 
 char	*ident;
-char	*ns();
-char	*tc();
-char	*qu();
-char	*get_word();
-char	*path();
-char	*raise();
 
 int	do_trace;
 
-#ifndef	__386BSD__
-char	*index();
-char	*rindex();
-char	*malloc();
-char	*realloc();
-char	*strcpy();
-char	*strcat();
-#endif
+
 
 #if	CONFTYPE_VAX
 int	seen_mba, seen_uba;
@@ -253,10 +247,7 @@ int	seen_mba, seen_uba;
 
 int	seen_vme, seen_mbii;
 
-struct	device *connect();
 struct	device *dtab;
-dev_t	nametodev();
-char	*devtoname();
 
 char	errbuf[80];
 int	yyline;
@@ -271,7 +262,89 @@ int	profiling;
 #ifdef	mips
 #define DEV_MASK 0xf
 #define	DEV_SHIFT  4
-#else	mips
+#else /* mips */
 #define DEV_MASK 0x7
 #define	DEV_SHIFT  3
-#endif	mips
+#endif /* mips */
+
+/* Parser and lexer. */
+int yyparse(void);
+int yylex(void);
+void yyerror(const char *s);
+int kw_lookup(char *word);
+int octal(char *str);
+int hex(char *str);
+
+/* Device configuration (gram.y). */
+char *ns(char *str);
+void newdev(struct device *dp);
+void mkconf(char *sysname);
+struct device *config_connect(char *dev, int num);
+struct device *huhcon(char *dev);
+void init_dev(struct device *dp);
+void check_nexus(struct device *dev, int num);
+void check_slot(struct device *dev, int num);
+void bus_encode(u_int addr, struct device *dp);
+struct device *find_scsibus(int num);
+
+/* File and path utilities (main.c, mkmakefile.c). */
+char *get_word(FILE *fp);
+char *get_rest(FILE *fp);
+char *path(char *file);
+FILE *VPATHopen(char *file, char *mode);
+char *tail(char *fn);
+char *config_uppercase(char *str);
+
+/* Makefile and platform header generation (mkmakefile.c). */
+struct file_list *fl_lookup(char *file);
+struct file_list *fltail_lookup(char *file);
+struct file_list *new_fent(char *fn);
+void makefile(void);
+void read_files(void);
+int opteq(char *cp, char *dp);
+void put_source_file_name(FILE *fp, struct file_list *tp);
+void do_objs(FILE *fp, char *msg, int ext);
+void do_ordered(FILE *fp);
+void do_files(FILE *fp, int ext);
+void do_machdep(FILE *ofp);
+void build_platforms(FILE *fp);
+void do_build(char *name, void (*format)(FILE *));
+void do_cflags(FILE *f);
+void do_load(FILE *f);
+
+/* Option and device-count headers (mkheaders.c). */
+void headers(void);
+void do_count(char *dev, char *hname, int search);
+int file_needed(char *name);
+void do_header(char *dev, char *hname, int count);
+char *toheader(char *dev);
+char *tomacro(char *dev);
+
+/* Machine-specific I/O configuration (mkioconf.c). */
+void vax_ioconf(void);
+void sun_ioconf(void);
+void sun4c_ioconf(void);
+void dev_param(struct device *dp, char *str, long num);
+void sqt_ioconf(void);
+void ps2_ioconf(void);
+int i386_bus(char *name);
+void mips_ioconf(void);
+char *intv2(struct device *dev);
+char *concat3(char *buf, char *p1, char *p2, char *p3);
+void declare(char *cp);
+int is_declared(char *cp);
+char *intv(struct device *dev);
+char *qu(int num);
+void empty_ioconf(void);
+
+/* Interrupt glue generation (mkglue.c). */
+void ubglue(void);
+void dump_ubavec(FILE *fp, char *vector, int number);
+void dump_std(FILE *fp, FILE *gp);
+void dump_intname(FILE *fp, char *vector, int number);
+void dump_ctrs(FILE *fp);
+void dump_mb_handler(FILE *fp, struct idlst *vec, int number);
+void mbglue(void);
+void glue(FILE *fp, void (*dump_handler)(FILE *, struct idlst *, int));
+
+#endif /* MACH_CONFIG_H */

@@ -64,7 +64,12 @@
  *
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include <mach/mach_traps.h>
+#include <mach/mach_port.h>
+#else
 #include <mach.h>
+#endif
 #include <mach/mig_support.h>
 
 static mach_port_t	mig_reply_port = MACH_PORT_NULL;

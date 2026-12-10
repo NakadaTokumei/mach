@@ -174,12 +174,13 @@
 #include <config.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 struct	device cur;
 struct	device *curp = 0;
 char	*temp_id;
 char	*val_id;
-char	*malloc();
+
 
 %}
 %%
@@ -195,11 +196,11 @@ Many_specs:
 
 Spec:
 	Device_spec SEMICOLON
-	      = { newdev(&cur); } |
+	       { newdev(&cur); } |
 	Config_spec SEMICOLON
 		|
 	TRACE SEMICOLON
-	      = { do_trace = !do_trace; } |
+	       { do_trace = !do_trace; } |
 	SEMICOLON
 		|
 	error SEMICOLON
@@ -207,7 +208,7 @@ Spec:
 
 Config_spec:
 	CONF Save_id
-	    = {
+	     {
 		if (!strcmp($2, "vax")) {
 			conftype = CONFTYPE_VAX;
 			conftypename = "vax";
@@ -259,11 +260,14 @@ Config_spec:
 		} else if (!strcmp($2, "alpha")) {
 			conftype = CONFTYPE_ALPHA;
 			conftypename = "alpha";
+		} else if (!strcmp($2, "amd64")) {
+			conftype = CONFTYPE_AMD64;
+			conftypename = "amd64";
 		} else
 			yyerror("Unknown conftype type");
 	      } |
 	PLATFORM Save_id
-	      = {
+	       {
 		struct platform *pp =
 		    (struct platform *)malloc(sizeof (struct platform));
 		pp->name = ns($2);
@@ -276,10 +280,10 @@ Config_spec:
 	MAKEOPTIONS Mkopt_list
 		|
         PROFILE
-  	      = { profiling = 1 ; }
+                { profiling = 1 ; }
                 |
 	IDENT ID
-	      = { ident = ns($2); } |
+	       { ident = ns($2); } |
 	System_spec
 		;
 
@@ -289,7 +293,7 @@ System_spec:
 
 System_id:
 	  CONFIG Save_id
-		= { mkconf($2); }
+		 { mkconf($2); }
 	;
 
 Opt_list:
@@ -300,7 +304,7 @@ Opt_list:
 
 Option:
 	Save_id
-	      = {
+	       {
 		struct opt *op = (struct opt *)malloc(sizeof (struct opt));
 		op->op_name = ns($1);
 		op->op_next = (struct opt *) 0;
@@ -313,7 +317,7 @@ Option:
 		free(temp_id);
 	      } |
 	Save_id EQUALS Opt_value
-	      = {
+	       {
 		struct opt *op = (struct opt *)malloc(sizeof (struct opt));
 		op->op_name = ns($1);
 		op->op_next = (struct opt *) 0;
@@ -330,19 +334,19 @@ Option:
 
 Opt_value:
 	ID
-	      = { $$ = val_id = ns($1); } |
+	       { $$ = val_id = ns($1); } |
 	NUMBER
-	      = { char nb[16];
+	       { char nb[16];
 	          (void) sprintf(nb, "%u", $1);
 	      	  $$ = val_id = ns(nb);
 	      } |
 	/* lambda from MIPS -- WHY */
-	      = { $$ = val_id = ns(""); }
+	       { $$ = val_id = ns(""); }
 	      ;
 
 Save_id:
 	ID
-	      = { $$ = temp_id = ns($1); }
+	       { $$ = temp_id = ns($1); }
 	;
 
 Mkopt_list:
@@ -353,7 +357,7 @@ Mkopt_list:
 
 Mkoption:
 	Save_id EQUALS Opt_value
-	      = {
+	       {
 		struct opt *op = (struct opt *)malloc(sizeof (struct opt));
 		op->op_name = ns($1);
 		op->op_next =  (struct opt *) 0;
@@ -370,110 +374,110 @@ Mkoption:
 
 Dev:
 	UBA
-	      = { $$ = ns("uba"); } |
+	       { $$ = ns("uba"); } |
 	MBA
-	      = { $$ = ns("mba"); } |
+	       { $$ = ns("mba"); } |
         VME16D16
-	      = {
+	       {
 		if (conftype != CONFTYPE_SUN2 && conftype != CONFTYPE_SUN3
 		    && conftype != CONFTYPE_SUN4)
 			yyerror("wrong conftype type for vme16d16");
 		$$ = ns("vme16d16");
 		} |
 	VME24D16
-	      = {
+	       {
 		if (conftype != CONFTYPE_SUN2 && conftype != CONFTYPE_SUN3
 		    && conftype != CONFTYPE_SUN4)
 			yyerror("wrong conftype type for vme24d16");
 			$$ = ns("vme24d16");
 		} |
 	VME32D16
-	      = {
+	       {
 		if (conftype != CONFTYPE_SUN3 && conftype != CONFTYPE_SUN4)
 
                         yyerror("wrong conftype type for vme32d16");
                 $$ = ns("vme32d16");
                 } |
         VME16D32
-              = {
+               {
                 if (conftype != CONFTYPE_SUN3  && conftype != CONFTYPE_SUN4)
                         yyerror("wrong conftype type for vme16d32");
                 $$ = ns("vme16d32");
                 } |
         VME24D32
-              = {
+               {
 		if (conftype != CONFTYPE_SUN3 && conftype != CONFTYPE_SUN4)
 			yyerror("wrong conftype type for vme24d32");
 		$$ = ns("vme24d32");
 		} |
         VME32D32
-	      = {
+	       {
 		if (conftype != CONFTYPE_SUN3 && conftype != CONFTYPE_SUN4)
 			yyerror("wrong conftype type for vme32d32");
 		$$ = ns("vme32d32");
 		} |
 	VME
-	      = {
+	       {
 		if (conftype != CONFTYPE_MIPSY && conftype != CONFTYPE_MIPS)
 			yyerror("wrong conftype type for vme");
 			$$ = ns("vme");
 		} |
 	MBII
-	      = {
+	       {
 		if (conftype != CONFTYPE_MIPSY && conftype != CONFTYPE_MIPS)
 			yyerror("wrong conftype type for mbii");
 			$$ = ns("mbii");
 		} |
 	ID
-	      = { $$ = ns($1); }
+	       { $$ = ns($1); }
 	;
 
 Device_spec:
 	DEVICE Dev_name Dev_info Int_spec
-	      = { cur.d_type = DEVICE; } |
+	       { cur.d_type = DEVICE; } |
 	MASTER Dev_name Dev_info Int_spec
-	      = { cur.d_type = MASTER; } |
+	       { cur.d_type = MASTER; } |
 	DISK Dev_name Dev_info Int_spec
-	      = { cur.d_dk = 1; cur.d_type = DEVICE; } |
+	       { cur.d_dk = 1; cur.d_type = DEVICE; } |
 /* TAPE rule is unique to CMU */
 	TAPE Dev_name Dev_info Int_spec
-	      = { cur.d_type = DEVICE; } |
+	       { cur.d_type = DEVICE; } |
 	CONTROLLER Dev_name Dev_info Int_spec
-	      = { cur.d_type = CONTROLLER; } |
+	       { cur.d_type = CONTROLLER; } |
 	DEVICE_DRIVER Init_dev Dev
-	      = {
+	       {
 		cur.d_name = $3;
 		cur.d_type = DEVICE_DRIVER; /* WAS PSEUDO_DEVICE */
 		cur.d_unit = 0;	/* DID NOT EXIST */
 		} |
 	PSEUDO_DEVICE Init_dev Dev Pseudo_init
-	      = {
+	       {
 		cur.d_name = $3;
 		cur.d_type = PSEUDO_DEVICE;
 		} |
 	PSEUDO_DEVICE Init_dev Dev NUMBER Pseudo_init
-	      = {
+	       {
 		cur.d_name = $3;
 		cur.d_type = PSEUDO_DEVICE;
 		cur.d_slave = $4;
 		} |
 	SCSIBUS Init_dev NUMBER AT Dev NUMBER
-	      = {
+	       {
 			cur.d_name = "scsibus";
 			cur.d_type = SCSIBUS;
 			cur.d_unit = $3;
-			cur.d_conn = connect($5, $6);
+			cur.d_conn = config_connect($5, $6);
 		} |
 	SCSIBUS Init_dev NUMBER AT Dev
-	      = {
+	       {
 			cur.d_name = "scsibus";
 			cur.d_type = SCSIBUS;
 			cur.d_unit = $3;
-			cur.d_conn = connect($5, 0);
+			cur.d_conn = config_connect($5, 0);
 		};
 
 Pseudo_init:
-	INIT Save_id = {
+	INIT Save_id {
 		cur.d_init = $2;
 		}
 	| /* empty */
@@ -481,7 +485,7 @@ Pseudo_init:
 
 Dev_name:
 	Init_dev Dev NUMBER
-	      = {
+	       {
 		cur.d_name = $2;
 		if (eq($2, "mba"))
 			seen_mba = 1;
@@ -496,7 +500,7 @@ Dev_name:
 
 Init_dev:
 	/* lambda */
-	      = { init_dev(&cur); };
+	       { init_dev(&cur); };
 
 Dev_info:
 	Con_info Info_list
@@ -506,28 +510,28 @@ Dev_info:
 
 Con_info:
 	AT Dev NUMBER
-	      = {
+	       {
 		if (eq(cur.d_name, "mba") || eq(cur.d_name, "uba")
 		    || eq(cur.d_name, "mbii") || eq(cur.d_name, "vme")) {
 			(void) sprintf(errbuf,
 			    "%s must be connected to a nexus", cur.d_name);
 			yyerror(errbuf);
 		}
-		cur.d_conn = connect($2, $3);
+		cur.d_conn = config_connect($2, $3);
 		if (conftype == CONFTYPE_SQT)
 			dev_param(&cur, "index", cur.d_unit);
 		} |
 /* AT SLOT NUMBER rule is unique to CMU */
 	AT SLOT NUMBER
-	      = { 
+	       {
 		check_slot(&cur, $3);
 		cur.d_addr = $3;
 		cur.d_conn = TO_SLOT; 
 		 } |
 	AT NEXUS NUMBER
-	      = { check_nexus(&cur, $3); cur.d_conn = TO_NEXUS; } |
+	       { check_nexus(&cur, $3); cur.d_conn = TO_NEXUS; } |
 	AT SCSIBUS NUMBER
-	      = {
+	       {
 		cur.d_conn = find_scsibus($3);
 	      };
 
@@ -539,7 +543,7 @@ Info_list:
 
 Info:
 	CSR NUMBER
-	      = {
+	       {
 		cur.d_addr = $2;
                 if (conftype == CONFTYPE_SUN2 || conftype == CONFTYPE_SUN3
 		    || conftype == CONFTYPE_SUN4)
@@ -549,14 +553,14 @@ Info:
 		}
 		} |
 	DRIVE NUMBER
-	      = {
+	       {
 			cur.d_drive = $2;
 			if (conftype == CONFTYPE_SQT) {
 				dev_param(&cur, "drive", $2);
 			}
 		} |
 	SLAVE NUMBER
-	      = {
+	       {
 		if (cur.d_conn != 0 && cur.d_conn != TO_NEXUS &&
 		    cur.d_conn->d_type == MASTER)
 			cur.d_slave = $2;
@@ -565,27 +569,15 @@ Info:
 		} |
 /* I386 */
         PORT NUMBER
-              = {
+               {
                 cur.d_addr = $2;
-                } |
-        DRIVE NUMBER
-              = {
-		cur.d_drive = $2;
-                } |
-        SLAVE NUMBER
-              = {
-                if (cur.d_conn != 0 && cur.d_conn != TO_NEXUS &&
-                    cur.d_conn->d_type == MASTER)
-                        cur.d_slave = $2;
-                else
-                        yyerror("can't specify slave--not to master");
                 } |
 /* MIPS */
 	ADDRMOD NUMBER
-	      = { cur.d_addrmod = $2; } |
+	       { cur.d_addrmod = $2; } |
 /* LUN NUMBER rule is unique to CMU */
 	LUN NUMBER
-	      = {
+	       {
 		if ((cur.d_conn != 0) && (cur.d_conn != TO_SLOT) &&
 			(cur.d_conn->d_type == CONTROLLER)) {
 			cur.d_addr = $2; 
@@ -595,20 +587,20 @@ Info:
 		    }
 		} |
 	FLAGS NUMBER
-	      = {
+	       {
 		cur.d_flags = $2;
 		if (conftype == CONFTYPE_SQT) {
 			dev_param(&cur, "flags", $2);
 		}
 	      } |
 	TARGET NUMBER LUN NUMBER
-	      = {
+	       {
 		cur.d_type = DEVICE;
 		cur.d_slave = $2<<3 | $4;
 	      } |
 
 	BIN NUMBER
-	      = { 
+	       {
 		 if (conftype != CONFTYPE_SQT)
 			yyerror("bin specification only valid on Sequent Balance");
 		 if ($2 < 1 || $2 > 7)  
@@ -620,24 +612,24 @@ Info:
 	       } |
 /* I386 rules */
         MEMORY NUMBER UPTO NUMBER
-              = { cur.d_mem_addr = $2;
+               { cur.d_mem_addr = $2;
                   cur.d_mem_length = $4 - $2 + 1;
                                         } |
         MEMORY NUMBER
-              = { cur.d_mem_addr = $2; } |
+               { cur.d_mem_addr = $2; } |
         LENGTH NUMBER
-              = { cur.d_mem_length = $2; } |
+               { cur.d_mem_length = $2; } |
         SPL NUMBER
-              = { cur.d_spl = $2; } |
+               { cur.d_spl = $2; } |
         SPL HIGH
-              = { cur.d_spl = 8; } |
+               { cur.d_spl = 8; } |
         IRQ NUMBER
-              = { cur.d_pri = $2; } |
+               { cur.d_pri = $2; } |
 /* I386 rules end */
 	INIT Save_id
-	       = { cur.d_init = $2; } |
+	        { cur.d_init = $2; } |
 	Dev Value
-	      = {
+	       {
 		if (conftype != CONFTYPE_SQT)
 			yyerror("bad device spec");
 		dev_param(&cur, $1, $2);
@@ -647,47 +639,47 @@ Value:
 	NUMBER
 	      |
 	MINUS NUMBER
-	      = { $$ = -($2); }
+	       { $$ = -($2); }
 	;
 
 Int_spec:
         Vec_spec
-	      = { cur.d_pri = 0; } |
+	       { cur.d_pri = 0; } |
 	PRIORITY NUMBER
-	      = { cur.d_pri = $2; } |
+	       { cur.d_pri = $2; } |
         PRIORITY NUMBER Vec_spec
-	      = { cur.d_pri = $2; } |
+	       { cur.d_pri = $2; } |
         Vec_spec PRIORITY NUMBER
-	      = { cur.d_pri = $3; } |
+	       { cur.d_pri = $3; } |
 	/* lambda */
 		;
 
 Vec_spec:
         VECTOR Id_list
-	      = { cur.d_vec = $2; };
+	       { cur.d_vec = $2; };
 
 
 Id_list:
 	Save_id
-	      = {
+	       {
 		struct idlst *a = (struct idlst *)malloc(sizeof(struct idlst));
 		a->id = $1; a->id_next = 0; $$ = a;
 		a->id_vec = 0;
 		} |
-	Save_id Id_list =
+	Save_id Id_list
 		{
 		struct idlst *a = (struct idlst *)malloc(sizeof(struct idlst));
 	        a->id = $1; a->id_next = $2; $$ = a;
 		a->id_vec = 0;
 		} |
         Save_id NUMBER
-	      = {
+	       {
 		struct idlst *a = (struct idlst *)malloc(sizeof(struct idlst));
 		a->id_next = 0; a->id = $1; $$ = a;
 		a->id_vec = $2;
 		} |
         Save_id NUMBER Id_list
-	      = {
+	       {
 		struct idlst *a = (struct idlst *)malloc(sizeof(struct idlst));
 		a->id_next = $3; a->id = $1; $$ = a;
 		a->id_vec = $2;
@@ -695,8 +687,8 @@ Id_list:
 
 %%
 
-yyerror(s)
-	char *s;
+void
+yyerror(const char *s)
 {
 	fprintf(stderr, "config: line %d: %s\n", yyline, s);
 }
@@ -705,8 +697,7 @@ yyerror(s)
  * return the passed string in a new space
  */
 char *
-ns(str)
-	register char *str;
+ns(char *str)
 {
 	register char *cp;
 
@@ -718,8 +709,8 @@ ns(str)
 /*
  * add a device to the list of devices
  */
-newdev(dp)
-	register struct device *dp;
+void
+newdev(struct device *dp)
 {
 	register struct device *np;
 
@@ -736,8 +727,8 @@ newdev(dp)
 /*
  * note that a configuration should be made
  */
-mkconf(sysname)
-	char *sysname;
+void
+mkconf(char *sysname)
 {
 	register struct file_list *fl, **flp;
 
@@ -757,12 +748,10 @@ mkconf(sysname)
  * returns 0 if no such device and prints an error message
  */
 struct device *
-connect(dev, num)
-	register char *dev;
-	register int num;
+config_connect(char *dev, int num)
 {
 	register struct device *dp;
-	struct device *huhcon();
+	
 
 	if (num == QUES)
 		return (huhcon(dev));
@@ -788,8 +777,7 @@ connect(dev, num)
  * connect to an unspecific thing
  */
 struct device *
-huhcon(dev)
-	register char *dev;
+huhcon(char *dev)
 {
 	register struct device *dp, *dcp;
 	struct device rdev;
@@ -839,13 +827,13 @@ huhcon(dev)
 		if (dcp == TO_NEXUS || dcp == 0)
 			dp->d_conn = dcp;
 		else
-			dp->d_conn = connect(dcp->d_name, QUES);
+			dp->d_conn = config_connect(dcp->d_name, QUES);
 	}
 	return (dp);
 }
 
-init_dev(dp)
-	register struct device *dp;
+void
+init_dev(struct device *dp)
 {
 
 	dp->d_name = "OHNO!!!";
@@ -875,9 +863,8 @@ init_dev(dp)
 /*
  * make certain that this is a reasonable type of thing to connect to a nexus
  */
-check_nexus(dev, num)
-	register struct device *dev;
-	int num;
+void
+check_nexus(struct device *dev, int num)
 {
 
 	switch (conftype) {
@@ -957,9 +944,8 @@ check_nexus(dev, num)
  * make certain that this is a reasonable type of thing to connect to a slot
  */
 
-check_slot(dev, num)
-	register struct device *dev;
-	int num;
+void
+check_slot(struct device *dev, int num)
 {
 
 	switch (conftype) {
@@ -1041,9 +1027,8 @@ struct bus_info sun4c_info[] = {
 	{ (char *)0,	0,	0 }
 };
 
-bus_encode(addr, dp)
-        u_int addr;
-	register struct device *dp;
+void
+bus_encode(u_int addr, struct device *dp)
 {
 	register char *busname;
 	register struct bus_info *bip;
@@ -1099,8 +1084,7 @@ bus_encode(addr, dp)
  * returns 0 if no such device and prints an error message
  */
 struct device *
-find_scsibus(num)
-	register int num;
+find_scsibus(int num)
 {
 	register struct device *dp;
 

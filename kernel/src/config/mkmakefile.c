@@ -134,14 +134,13 @@ extern char *search_path;
 	}
 
 static	struct file_list **fcur = &ftab, **fpass = &ftab;
-char *tail();
+
 
 /*
  * Lookup a file, by name.
  */
 struct file_list *
-fl_lookup(file)
-	register char *file;
+fl_lookup(char *file)
 {
 	register struct file_list *fp;
 
@@ -156,8 +155,7 @@ fl_lookup(file)
  * Lookup a file, by final component name.
  */
 struct file_list *
-fltail_lookup(file)
-	register char *file;
+fltail_lookup(char *file)
 {
 	register struct file_list *fp;
 
@@ -172,8 +170,7 @@ fltail_lookup(file)
  * Make a new file list entry
  */
 struct file_list *
-new_fent(fn)
-	char *fn;
+new_fent(char *fn)
 {
 	register struct file_list *fp;
 	struct file_list **prev = &ftab;
@@ -214,13 +211,13 @@ char	*COPTS;
 /*
  * Build the makefile from the skeleton
  */
-makefile()
+void
+makefile(void)
 {
 	FILE *ifp, *ofp;
 	char pname[BUFSIZ];
 	char line[BUFSIZ];
 	struct opt *op;
-	extern int build_platforms();
 
 	read_files();
 	(void) sprintf(line, "%s/template.mk", config_directory);
@@ -237,7 +234,7 @@ makefile()
 	}
 
 /* Now always put out a -D<conftype> */
-	fprintf(ofp, "IDENT=-D%s -D%s", conftypename, raise(ident));
+	fprintf(ofp, "IDENT=-D%s -D%s", conftypename, config_uppercase(ident));
 
 	if (profiling)  {
 		fprintf(ofp, " -DGPROF");
@@ -316,7 +313,8 @@ XXXX */
  * Read in the information about files used in making the system.
  * Store it in the ftab linked list.
  */
-read_files()
+void
+read_files(void)
 {
 	FILE *fp;
 	register struct file_list *tp, *pf;
@@ -365,7 +363,7 @@ next:
 			goto openit;
 		}
 		if (first == 2) {
-			(void) sprintf(fname, "files.%s", raise(ident));
+			(void) sprintf(fname, "files.%s", config_uppercase(ident));
 			first++;
 			fp = VPATHopen(fname, "r");
 			if (fp != 0)
@@ -464,7 +462,7 @@ nextopt:
 
 		for (op=opt; op; lop=op, op=op->op_next)
 		{
-			char *od = raise(ns(wd));
+			char *od = config_uppercase(ns(wd));
 
 			/*
 			 *  Found an option which matches the current device
@@ -590,8 +588,8 @@ getrest:
 	goto next;
 }
 
-opteq(cp, dp)
-	char *cp, *dp;
+int
+opteq(char *cp, char *dp)
 {
 	char c, d;
 
@@ -607,9 +605,8 @@ opteq(cp, dp)
 	}
 }
 /* XXXX
-put_source_file_name(fp, tp)
-	FILE *fp;
-	register struct file_list *tp;
+void
+put_source_file_name(FILE *fp, struct file_list *tp)
 {
 	if ((tp->f_fn[0] == '.') && (tp->f_fn[1] == '/'))
 		fprintf(fp, "%s ", tp->f_fn+2);
@@ -618,16 +615,14 @@ put_source_file_name(fp, tp)
 }
 XXXX */
 
-do_objs(fp, msg, ext)
-	char	*msg;
-	int	ext;
-	FILE *fp;
+void
+do_objs(FILE *fp, char *msg, int ext)
 {
 	register struct file_list *tp, *fl;
 	register int lpos, len;
 	register char *cp, och, *sp;
 
-	fprintf(fp, msg);
+	fputs(msg, fp);
 	lpos = strlen(msg);
 	for (tp = ftab; tp != 0; tp = tp->f_next) {
 		if (tp->f_type == INVISIBLE)
@@ -638,7 +633,7 @@ do_objs(fp, msg, ext)
 		 */
 		cp = tp->f_fn + (len = strlen(tp->f_fn)) - 1;
 		if ((ext == -1 && tp->f_flags & ORDERED) ||  /* not in objs */
-		    (ext != -1 && *cp != ext))
+		    (ext != -1 && *cp != ext && !(ext == 's' && *cp == 'S')))
 			continue;
 		else if (*cp == 'o') {
 			if (len + lpos > 72) {
@@ -669,8 +664,8 @@ XXXX*/
 }
 
 /* not presently used and probably broken,  use ORDERED instead */
-do_ordered(fp)
-	FILE *fp;
+void
+do_ordered(FILE *fp)
 {
 	register struct file_list *tp, *fl;
 	register int lpos, len;
@@ -699,9 +694,8 @@ cont:
 		putc('\n', fp);
 }
 
-do_files(fp, ext)
-	FILE	*fp;
-	char	ext;
+void
+do_files(FILE *fp, int ext)
 {
 	register struct file_list *tp;
 	register int len;
@@ -711,9 +705,10 @@ do_files(fp, ext)
 		if (tp->f_type == INVISIBLE)
 			continue;
 		cp = (np = tp->f_fn) + (len = strlen(tp->f_fn)) - 1;
-		if (*cp != ext)
+		if (*cp != ext && !(ext == 's' && *cp == 'S'))
 			continue;
-		if (np[0] == '.' && np[1] == '/')
+		/* Preserve generated-source provenance for the GNU AMD64 template. */
+		if (conftype != CONFTYPE_AMD64 && np[0] == '.' && np[1] == '/')
 			np += 2;
 		sp = tail(np);
 		och = *cp;
@@ -729,8 +724,8 @@ do_files(fp, ext)
  *  Include machine dependent makefile in output
  */
 
-do_machdep(ofp)
-	FILE *ofp;
+void
+do_machdep(FILE *ofp)
 {
 	int c;
 	FILE *ifp;
@@ -755,8 +750,8 @@ do_machdep(ofp)
  *  Format cpu types file.
  */
 
-build_platforms(fp)
-	FILE *fp;
+void
+build_platforms(FILE *fp)
 {
 	struct platform *pp;
 
@@ -773,9 +768,8 @@ build_platforms(fp)
  *  compilations).
  */
 
-do_build(name, format)
-	char *name;
-	int (*format)();
+void
+do_build(char *name, void (*format)(FILE *))
 {
 	static char temp[]="#config.tmp";
 	FILE *tfp, *ofp;
@@ -816,8 +810,7 @@ same:
 }
 
 char *
-tail(fn)
-	char *fn;
+tail(char *fn)
 {
 	register char *cp;
 
@@ -831,8 +824,8 @@ tail(fn)
 /*
  * Create any special cflags for each file which is part of the system.
  */
-do_cflags(f)
-	FILE *f;
+void
+do_cflags(FILE *f)
 {
 	register char *cp, *np, och, *tp;
 	register struct file_list *ftp;
@@ -850,7 +843,7 @@ do_cflags(f)
 		tp = tail(np);
 		if (ftp->f_extra)
 			fprintf(f, "%s_CFLAGS+=${CFLAGS} %s\n", tp, ftp->f_extra);
-		if (och == 's' || och == 'b') {
+		if (och == 's' || och == 'S' || och == 'b') {
 			*cp = och;
 			continue;
 		}
@@ -868,8 +861,8 @@ do_cflags(f)
 /*
  * Create the load strings
  */
-do_load(f)
-	register FILE *f;
+void
+do_load(FILE *f)
 {
 	register struct file_list *fl;
 
@@ -881,8 +874,7 @@ do_load(f)
 }
 
 char *
-raise(str)
-	register char *str;
+config_uppercase(char *str)
 {
 	register char *cp = str;
 
@@ -894,8 +886,7 @@ raise(str)
 	return (cp);
 }
 FILE *
-VPATHopen(file, mode)
-register char *file, *mode;
+VPATHopen(char *file, char *mode)
 {
 	register char *nextpath,*nextchar,*fname,*lastchar;
 	char fullname[BUFSIZ];

@@ -63,7 +63,7 @@
 subsystem
 #if	KERNEL_USER
 	  KernelUser
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 		     device_reply 2900;
 				/* to match reply numbers for device.defs */
 
@@ -81,7 +81,7 @@ userprefix	ds_;
 #if	SEQNOS
 serverprefix seqnos_;
 serverdemux seqnos_device_reply_server;
-#endif	SEQNOS
+#endif /* SEQNOS */
 
 type reply_port_t = polymorphic|MACH_MSG_TYPE_PORT_SEND_ONCE
 	ctype: mach_port_t;
@@ -90,7 +90,7 @@ simpleroutine	device_open_reply(
 	    reply_port		: reply_port_t;
 #if	SEQNOS
 	msgseqno seqno		: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 	in  return_code		: kern_return_t;
 	in  device_port		: mach_port_make_send_t
 	);
@@ -101,7 +101,7 @@ simpleroutine	device_write_reply(
 	    reply_port		: reply_port_t;
 #if	SEQNOS
 	msgseqno seqno		: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 	in  return_code		: kern_return_t;
 	in  bytes_written	: int
 	);
@@ -110,7 +110,7 @@ simpleroutine	device_write_reply_inband(
 	    reply_port		: reply_port_t;
 #if	SEQNOS
 	msgseqno seqno		: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 	in  return_code		: kern_return_t;
 	in  bytes_written	: int
 	);
@@ -119,7 +119,7 @@ simpleroutine	device_read_reply(
 	    reply_port		: reply_port_t;
 #if	SEQNOS
 	msgseqno seqno		: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 	in  return_code		: kern_return_t;
 	in  data		: io_buf_ptr_t, dealloc
 	);
@@ -128,7 +128,7 @@ simpleroutine	device_read_reply_inband(
 	    reply_port		: reply_port_t;
 #if	SEQNOS
 	msgseqno seqno		: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 	in  return_code		: kern_return_t;
 	in  data		: io_buf_ptr_inband_t
 	);

@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Keep original MIG declarations and message numbers for the audited subset.
+
+Each omitted routine occupies exactly one original slot via `skip;`. Preserve
+preprocessor branches and all type definitions; use the original MIG compiler.
+"""
+import re
+import sys
+from pathlib import Path
+
+profiles = {
+    'mach': {'task_info', 'thread_info', 'vm_allocate', 'vm_deallocate', 'vm_protect',
+             'task_create', 'task_terminate', 'task_get_special_port',
+             'task_set_special_port', 'thread_create', 'thread_terminate',
+             'thread_get_state', 'thread_set_state', 'thread_resume'},
+    'mach_port': {'mach_port_type', 'mach_port_allocate', 'mach_port_destroy',
+                  'mach_port_deallocate', 'mach_port_get_refs', 'mach_port_mod_refs'},
+}
+source, output = map(Path, sys.argv[1:3])
+allowed = profiles[source.stem]
+found = set()
+pattern = re.compile(r'^((?:simple)?routine)[ \t]+(\w+)[ \t]*\(.*?\);', re.M | re.S)
+
+def select(match):
+    name = match.group(2)
+    if name in allowed:
+        found.add(name)
+        return match.group(0)
+    return f'skip; /* AMD64 bring-up: {name} */'
+
+text = pattern.sub(select, source.read_text())
+assert found == allowed, (found, allowed)
+assert set(re.findall(r'^(?:simple)?routine[ \t]+(\w+)', text, re.M)) == allowed
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_text(text)

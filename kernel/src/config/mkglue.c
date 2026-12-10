@@ -116,7 +116,8 @@ static char sccsid[] = "@(#)mkglue.c	5.6 (Berkeley) 6/18/88";
 /*
  * Create the UNIBUS interrupt vector glue file.
  */
-ubglue()
+void
+ubglue(void)
 {
 	register FILE *fp, *gp;
 	register struct device *dp, *mp;
@@ -180,10 +181,8 @@ static int cntcnt = 0;		/* number of interrupt counters allocated */
 /*
  * Print a UNIBUS interrupt vector.
  */
-dump_ubavec(fp, vector, number)
-	register FILE *fp;
-	char *vector;
-	int number;
+void
+dump_ubavec(FILE *fp, char *vector, int number)
 {
 	char nbuf[80];
 	register char *v = nbuf;
@@ -237,7 +236,7 @@ static	char *vaxinames[] = {
 static	char *luna88kinames[] = {
 	"clock", "uart", "xp5"
 };
-#endif	luna88k
+#endif /* luna88k */
 
 static	struct stdintrs {
 	char	**si_names;	/* list of standard interrupt names */
@@ -246,7 +245,7 @@ static	struct stdintrs {
 	{ vaxinames, sizeof (vaxinames) / sizeof (vaxinames[0]) },
 #ifdef	luna88k
 	{ luna88kinames, sizeof (luna88kinames) / sizeof (luna88kinames[0]) },
-#endif	luna88k
+#endif /* luna88k */
 };
 /*
  * Start the interrupt name table with the names
@@ -255,8 +254,8 @@ static	struct stdintrs {
  * reference the associated counters into a separate
  * file which is prepended to locore.s.
  */
-dump_std(fp, gp)
-	register FILE *fp, *gp;
+void
+dump_std(FILE *fp, FILE *gp)
 {
 	register struct stdintrs *si = &stdintrs[conftype-1];
 	register char **cpp;
@@ -283,16 +282,15 @@ dump_std(fp, gp)
 			else
 				*tp++ = *cp;
 		*tp = '\0';
-		fprintf(gp, "#define\tI_%s\t%d\n", buf, i*sizeof (long));
+		/* VAX interrupt counters are 32-bit, regardless of host long. */
+		fprintf(gp, "#define\tI_%s\t%d\n", buf, i * 4);
 		fprintf(fp, "\t.asciz\t\"%s\"\n", *cpp);
 		cpp++;
 	}
 }
 
-dump_intname(fp, vector, number)
-	register FILE *fp;
-	char *vector;
-	int number;
+void
+dump_intname(FILE *fp, char *vector, int number)
 {
 	register char *cp = vector;
 
@@ -315,8 +313,8 @@ dump_intname(fp, vector, number)
 /*
  * Reserve space for the interrupt counters.
  */
-dump_ctrs(fp)
-	register FILE *fp;
+void
+dump_ctrs(FILE *fp)
 {
 	struct stdintrs *si = &stdintrs[conftype-1];
 
@@ -327,7 +325,7 @@ dump_ctrs(fp)
 	if (conftype == CONFTYPE_LUNA88K)
 		fprintf(fp, "\t.align\t1\n");		/* ASSEMBLER KLUDGE */
 	else
-#endif	luna88k
+#endif /* luna88k */
 	fprintf(fp, "\t.align 2\n");
 	fprintf(fp, "_intrcnt:\n");
 	fprintf(fp, "\t.space\t4 * %d\n", si->si_n);
@@ -344,16 +342,15 @@ dump_ctrs(fp)
 /*
  * print an interrupt handler for mainbus
  */
-dump_mb_handler(fp, vec, number)
-	register FILE *fp;
-	register struct idlst *vec;
-	int number;
+void
+dump_mb_handler(FILE *fp, struct idlst *vec, int number)
 {
 	fprintf(fp, "\tVECINTR(_X%s%d, _%s, _V%s%d)\n",
 		vec->id, number, vec->id, vec->id, number);
 }
 
-mbglue()
+void
+mbglue(void)
 {
 	register FILE *fp;
 	char *name = "mbglue.s";
@@ -368,9 +365,8 @@ mbglue()
 	(void) fclose(fp);
 }
 
-glue(fp, dump_handler)
-	register FILE *fp;
-	register int (*dump_handler)();
+void
+glue(FILE *fp, void (*dump_handler)(FILE *, struct idlst *, int))
 {
 	register struct device *dp, *mp;
 

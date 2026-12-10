@@ -37,7 +37,7 @@
  */
 
 /* 64 bit machines */
-#if	defined(alpha)
+#if defined(alpha) || defined(__x86_64__)
 #define	PORT_T_SIZE_IN_BITS	64
 #endif
 

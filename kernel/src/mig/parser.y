@@ -155,8 +155,8 @@
 %token	<string>	syFileName
 %token	<flag>		syIPCFlag
 
-%left	syPlus,syMinus
-%left	syStar,syDiv
+%left	syPlus syMinus
+%left	syStar syDiv
 
 
 %type	<statement_kind> ImportIndicant
@@ -181,6 +181,9 @@
 #include <type.h>
 #include <routine.h>
 #include <statement.h>
+
+extern int yylex(void);
+extern void yyerror(const char *);
 
 static const char *import_name(statement_kind_t sk);
 
@@ -729,7 +732,7 @@ LookQString		:	/* empty */
 void
 yyerror(const char *s)
 {
-    error(s);
+    error("%s", s);
 }
 
 static const char *

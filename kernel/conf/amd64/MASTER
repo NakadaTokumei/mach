@@ -1,0 +1,6 @@
+# AMD64 uniprocessor integration profile. Keep drivers, DDB and NORMA off
+# until the machine interface and kernel startup are ready.
+# AMD64 = [ assert fixpri std_disk ]
+conftype amd64
+platform AMD64_PC
+config mach_kernel

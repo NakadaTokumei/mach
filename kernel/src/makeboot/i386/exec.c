@@ -43,6 +43,7 @@
  */
 #include <sys/types.h>
 #include <sys/file.h>
+#include <unistd.h>
 #include <i386/exec.h>
 
 #include <mach/machine/vm_types.h>
@@ -52,16 +53,13 @@ int	is_Sequent = 0;		/* Sequent boot format */
 #define	SQT_K_MAGIC	0x42eb
 
 off_t
-exec_header_size()
+exec_header_size(void)
 {
 	return sizeof(struct exec);
 }
 
 void
-write_exec_header(out_file, kp, file_size)
-	int		   out_file;	/* output file */
-	struct loader_info *kp;		/* kernel load info */
-	off_t		   file_size;	/* size of output file */
+write_exec_header(int out_file, struct loader_info *kp, off_t file_size)
 {
 	struct exec	out_header;
 
@@ -87,19 +85,15 @@ write_exec_header(out_file, kp, file_size)
 }
 
 int
-ex_get_header(in_file, is_kernel, lp,
-		sym_header, sym_header_size)
-	int	in_file;
-	int	is_kernel;
-	struct loader_info *lp;
-	char	*sym_header;		/* OUT */
-	int	*sym_header_size;	/* OUT */
+ex_get_header(int in_file, int is_kernel, struct loader_info *lp,
+              char *sym_header, int *sym_header_size)
 {
 	vm_offset_t	str_size;
 	struct exec	x;
 
 	lseek(in_file, (off_t) 0, L_SET);
-	read(in_file, (char *)&x, sizeof(x));
+	if (read(in_file, (char *)&x, sizeof(x)) != sizeof(x))
+	    return 0;
 
 	switch ((int)x.a_magic) {
 	    case 0407:
@@ -189,7 +183,8 @@ ex_get_header(in_file, is_kernel, lp,
 	 * Read string table size.
 	 */
 	lseek(in_file, (off_t) (lp->sym_offset+x.a_syms), L_SET);
-	read(in_file, (char *)&str_size, sizeof(str_size));
+	if (read(in_file, (char *)&str_size, sizeof(str_size)) != sizeof(str_size))
+	    return 0;
 
 	*(int *)sym_header = x.a_syms;
 	*sym_header_size = sizeof(int);

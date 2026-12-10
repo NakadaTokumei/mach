@@ -80,7 +80,7 @@
 
 #ifdef	KERNEL
 #include <mach_ipc_compat.h>
-#endif	KERNEL
+#endif /* KERNEL */
 
 type char = MACH_MSG_TYPE_CHAR;
 type short = MACH_MSG_TYPE_INTEGER_16;
@@ -172,8 +172,8 @@ type port_rcv_t = MACH_MSG_TYPE_MOVE_RECEIVE
 type port_array_t = ^array[] of port_t
 	ctype: mach_port_array_t;
 
-#endif	MACH_IPC_COMPAT
+#endif /* MACH_IPC_COMPAT */
 
 import <mach/std_types.h>;
 
-#endif	_MACH_STD_TYPES_DEFS_
+#endif /* _MACH_STD_TYPES_DEFS_ */

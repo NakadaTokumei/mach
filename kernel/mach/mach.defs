@@ -136,20 +136,20 @@
 #include <mach_ipc_compat.h>
 
 simport <kern/compat_xxx_defs.h>;	/* for obsolete routines */
-#endif	KERNEL
+#endif /* KERNEL */
 
 subsystem
 #if	KERNEL_USER
 	  KernelUser
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 #if	KERNEL_SERVER
 	  KernelServer
-#endif	KERNEL_SERVER
+#endif /* KERNEL_SERVER */
 		       mach 2000;
 
 #ifdef	KERNEL_USER
 userprefix r_;
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 
 #include <mach/std_types.defs>
 #include <mach/mach_types.defs>
@@ -266,13 +266,13 @@ skip;	/* old thread_mutate */
  */
 #ifdef	EMULATOR
 skip;	/* the emulator redefines vm_allocate using vm_map */
-#else	EMULATOR
+#else /* EMULATOR */
 routine vm_allocate(
 		target_task	: vm_task_t;
 	inout	address		: vm_address_t;
 		size		: vm_size_t;
 		anywhere	: boolean_t);
-#endif	EMULATOR
+#endif /* EMULATOR */
 
 skip;	/* old vm_allocate_with_pager */
 
@@ -866,7 +866,7 @@ routine port_extract_receive(
 		his_name	: port_name_t;
 	out	his_port	: port_all_t);
 
-#else	MACH_IPC_COMPAT
+#else /* MACH_IPC_COMPAT */
 
 skip;	/* old port_names */
 skip;	/* old port_type */
@@ -885,7 +885,7 @@ skip;	/* old port_extract_send */
 skip;	/* old port_insert_receive */
 skip;	/* old port_extract_receive */
 
-#endif	MACH_IPC_COMPAT
+#endif /* MACH_IPC_COMPAT */
 
 /*
  *	Map a user-defined memory object into the virtual address
@@ -931,7 +931,7 @@ routine htg_vm_map(
 		cur_protection	: vm_prot_t;
 		max_protection	: vm_prot_t;
 		inheritance	: vm_inherit_t);
-#else	EMULATOR
+#else /* EMULATOR */
 routine vm_map(
 		target_task	: vm_task_t;
 	inout	address		: vm_address_t;
@@ -944,7 +944,7 @@ routine vm_map(
 		cur_protection	: vm_prot_t;
 		max_protection	: vm_prot_t;
 		inheritance	: vm_inherit_t);
-#endif	EMULATOR
+#endif /* EMULATOR */
 
 /*
  *	Indicate that a range of the specified memory object cannot
@@ -1035,11 +1035,11 @@ routine port_set_backup(
 				  ctype: mach_port_t;
 	out	previous	: port_t);
 
-#else	MACH_IPC_COMPAT
+#else /* MACH_IPC_COMPAT */
 
 skip;	/* old port_set_backup */
 
-#endif	MACH_IPC_COMPAT
+#endif /* MACH_IPC_COMPAT */
 
 /*
  *	Set/Get special properties of memory associated

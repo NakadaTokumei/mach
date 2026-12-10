@@ -105,7 +105,7 @@ do
 	-sheader ) sheader="$2"; migflags="$migflags $1 $2"; shift; shift;;
 	-iheader ) iheader="$2"; migflags="$migflags $1 $2"; shift; shift;;
 
-	-MD ) sawMD=1; cppflags="$cppflags $1"; shift;;
+	-MD ) sawMD=1; shift;;
 	-cc) usecc=true; cpp="$2"; shift; shift;;
 	-migcom) migcom="$2"; shift; shift;;
 	-* ) cppflags="$cppflags $1"; shift;;
@@ -113,27 +113,31 @@ do
     esac
 done
 
-if $usecc; then
-	true
-else
-	cpp="${CPP-`wh -Lq cpp`}"
+if ! $usecc; then
+    cpp="${CPP:-clang -E -x c --target=i386-unknown-none-elf}"
 fi
-if [ "X${migcom}" = "X" ] ; then
-	migcom="`wh -Lq migcom`"
+if [ -z "$migcom" ]; then
+    migcom="$(dirname "$0")/migcom"
+    if [ ! -x "$migcom" ]; then
+        migcom="$(command -v migcom)" || exit 1
+    fi
 fi
 
+# Avoid hiding a failed preprocessor behind a successful pipeline exit.
+tmp=$(mktemp "${TMPDIR:-/tmp}/mig.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
 for file in $files
 do
-    base="`/usr/bin/basename "$file" .defs`"
-	if $usecc; then
-		$cpp $cppflags "$file" | $migcom $migflags || exit
-		rawdefs="${base}.d"
-	else
-	    	$cpp $cppflags "$file" - ${sawMD+"$base".defs.d~} |
-					$migcom $migflags || exit
-		rawdefs="${base}.defs.d~"
-	fi
-    if [ $sawMD ]
+    base="$(basename "$file" .defs)"
+    rawdefs="${base}.defs.d~"
+    if [ "${sawMD-}" ]; then
+        $cpp $cppflags -MD -MF "$rawdefs" -MT "$base.o" "$file" > "$tmp" || exit 1
+    else
+        $cpp $cppflags "$file" > "$tmp" || exit 1
+    fi
+    "$migcom" $migflags < "$tmp" || exit 1
+    if [ "${sawMD-}" ]
     then
 	rheader="${header-${base}.h}"
 	if [ "$rheader" != /dev/null ]; then
@@ -142,7 +146,7 @@ do
 	fi
 	ruser="${user-${base}User.c}"
 	if [ "$ruser" != /dev/null ]; then
-		if [ $sawI ]; then
+		if [ "${sawI-}" ]; then
 		    for un in $ruser 
 		    do
 			sed 's;^'"$base"'.*\.o;'"${un}"';' < "${rawdefs}" \
@@ -168,7 +172,7 @@ do
 		sed 's;^'"$base"'.*\.o;'"${riheader}"';' <  "${rawdefs}" \
 		> "${riheader}.defs.d"
 	fi
-	rm -r ${rawdefs}
+	rm -f "$rawdefs"
     fi
 done
 

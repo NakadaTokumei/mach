@@ -101,25 +101,21 @@ int64	zero = {0,0};
 	high32(r) = (hp << 16) | (lp & 0xffff);				\
     }
 
-int64 plus(a,b)
-	int64 a,b;
+int64 plus(int64 a, int64 b)
 {
 	int64 c;
 	add_l_l(c,a,b);
 	return c;
 }
 
-int64 plus_a_32(a,b)
-	int64 a;
-	int32 b;
+int64 plus_a_32(int64 a, int32 b)
 {
 	int64 c;
 	add_l_i(c,a,b);
 	return c;
 }
 
-int64 minus(a,b)
-	int64 a,b;
+int64 minus(int64 a, int64 b)
 {
 	int64 c;
 	sub_l_l(c,a,b);

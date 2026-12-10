@@ -696,6 +696,50 @@ ipc_kmsg_free(kmsg)
  *		MACH_SEND_INVALID_DATA	Couldn't copy message data.
  */
 
+#ifdef AMD64_USER_TRAPS
+/* Audit the complete copied message before any right is consumed. The
+ * original body walker handles the actual right translations. This profile
+ * admits only short-form inline descriptors; OOL and long-form complex
+ * descriptors remain disabled. LP64 port payloads are eight-byte aligned. */
+static boolean_t
+amd64_inline_rights_valid(mach_msg_header_t *header, mach_msg_size_t size)
+{
+    vm_offset_t cursor = (vm_offset_t)(header + 1);
+    vm_offset_t end = (vm_offset_t)header + size;
+    boolean_t ports = FALSE;
+
+    while (cursor < end) {
+        mach_msg_type_t *type;
+        vm_size_t bytes;
+        unsigned int bits;
+        if (end - cursor < sizeof(*type)) return FALSE;
+        type = (mach_msg_type_t *)cursor;
+        cursor += sizeof(*type);
+        if (!type->msgt_inline || type->msgt_longform ||
+            type->msgt_deallocate || type->msgt_unused || !type->msgt_number)
+            return FALSE;
+        bits = type->msgt_size;
+        if (MACH_MSG_TYPE_PORT_ANY(type->msgt_name)) {
+            if (bits != PORT_T_SIZE_IN_BITS) return FALSE;
+            if (type->msgt_name == MACH_MSG_TYPE_MOVE_RECEIVE) return FALSE;
+            ports = TRUE;
+        } else if (type->msgt_name != MACH_MSG_TYPE_INTEGER_32 &&
+                   type->msgt_name != MACH_MSG_TYPE_INTEGER_64 &&
+                   type->msgt_name != MACH_MSG_TYPE_PORT_NAME &&
+                   type->msgt_name != MACH_MSG_TYPE_BOOLEAN) {
+            return FALSE;
+        } else if (bits != 32 && bits != 64) {
+            return FALSE;
+        }
+        if (bits == 64) cursor = (cursor + 7) & ~7UL;
+        bytes = (((vm_size_t)type->msgt_number * bits + 7) / 8 + 3) & ~3UL;
+        if (cursor > end || bytes > end - cursor) return FALSE;
+        cursor += bytes;
+    }
+    return ports && cursor == end;
+}
+#endif
+
 mach_msg_return_t
 ipc_kmsg_get(msg, size, kmsgp)
 	mach_msg_header_t *msg;
@@ -730,6 +774,15 @@ ipc_kmsg_get(msg, size, kmsgp)
 		return MACH_SEND_INVALID_DATA;
 	}
 
+#ifdef AMD64_USER_TRAPS
+	/* Check the copied header, not just the earlier user preflight. */
+	if ((MACH_MSGH_BITS_OTHER(kmsg->ikm_header.msgh_bits) & ~MACH_MSGH_BITS_COMPLEX) ||
+            ((kmsg->ikm_header.msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
+             !amd64_inline_rights_valid(&kmsg->ikm_header, size))) {
+		ikm_free(kmsg);
+		return MACH_SEND_INVALID_DATA;
+	}
+#endif
 	kmsg->ikm_header.msgh_size = size;
 	*kmsgp = kmsg;
 	return MACH_MSG_SUCCESS;

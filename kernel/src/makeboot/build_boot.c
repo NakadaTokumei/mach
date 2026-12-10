@@ -67,9 +67,22 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <strings.h>
 #include <mach/boot_info.h>
 
 #include <cross_endian.h>
+
+/* Native host offsets may be 64-bit, but executable fields are i386. */
+extern off_t exec_header_size(void);
+void build_boot(void);
+static int32 check_and_open(char *fname);
+void check_read(int32, char *, int32);
+void file_copy(int32, int32, int32);
+extern void write_exec_header(int, struct loader_info *, off_t);
+extern int ex_get_header(int, int, struct loader_info *, char *, int *);
 
 char *	kernel_name;
 char *	bootstrap_name;
@@ -85,15 +98,15 @@ int32	no_header = 0;
 int32	image_type = 0;
 int32	debug = 0;
 
-usage()
+void
+usage(void)
 {
 	printf("usage: build_boot [ -o boot_file ] kernel bootstrap\n");
 	exit(1);
 }
 
-main(argc, argv)
-	int32	argc;
-	char	**argv;
+int
+main(int argc, char **argv)
 {
 	argc--, argv++;	/* skip program name */
 
@@ -160,9 +173,8 @@ main(argc, argv)
 	exit(0);
 }
 
-int32
-check_and_open(fname)
-	char *fname;
+static int32
+check_and_open(char *fname)
 {
 	int32 f;
 	struct stat statb;
@@ -189,7 +201,8 @@ check_and_open(fname)
 /*
  * Create the boot file.
  */
-build_boot()
+void
+build_boot(void)
 {
 	/*
 	 * The symbol table is read from the file.
@@ -224,7 +237,7 @@ build_boot()
 	 * Read in the kernel header.
 	 */
 	if (!ex_get_header(kern_file, 1, &kern_header,
-			sym_header, &sym_header_size)) {
+			(char *)sym_header, &sym_header_size)) {
 	    printf("%s: not an executable file\n", kernel_name);
 	    exit(4);
 	}
@@ -248,7 +261,7 @@ build_boot()
 	(void) lseek(out_file, (off_t) sizeof(struct boot_info), L_INCR);
 
 	if (debug)
-		printf("boot_info_block at %#x\n", boot_info_off);
+		printf("boot_info_block at %#llx\n", (unsigned long long)boot_info_off);
 
 	/*
 	 * Find the kernel symbol table.
@@ -305,13 +318,13 @@ build_boot()
 	boot_image_off = lseek(out_file, (off_t) 0, L_INCR);
 
 	if (debug)
-	    printf("boot image at %#x\n", boot_image_off);
+	    printf("boot image at %#llx\n", (unsigned long long)boot_image_off);
 
 	/*
 	 * Read the header for the bootstrap file.
 	 */
 	if (!ex_get_header(boot_file, 0, &boot_header,
-			sym_header, &sym_header_size)) {
+			(char *)sym_header, &sym_header_size)) {
 	    printf("%s: not an executable file\n", bootstrap_name);
 	    exit(4);
 	}
@@ -434,10 +447,8 @@ build_boot()
 
 }
 
-check_read(f, addr, size)
-	int32	f;
-	char *	addr;
-	int32	size;
+void
+check_read(int32 f, char *addr, int32 size)
 {
 	if (read(f, addr, size) != size) {
 	    perror("read");
@@ -448,10 +459,8 @@ check_read(f, addr, size)
 /*
  * Copy N bytes from in_file to out_file
  */
-file_copy(out_f, in_f, size)
-	int32	out_f;
-	int32	in_f;
-	int32	size;
+void
+file_copy(int32 out_f, int32 in_f, int32 size)
 {
 	char	buf[4096];
 

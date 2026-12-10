@@ -57,10 +57,12 @@
  *	Created.
  */
 
-#ifndef	_STRING_H
-#define	_STRING_H
+#ifndef	_MIG_STRING_H
+#define	_MIG_STRING_H
 
+#include <mach/boolean.h>
 #include <strings.h>
+#include_next <string.h>
 
 typedef char *string_t;
 typedef const char *const_string_t;
@@ -78,4 +80,4 @@ extern void strfree(string_t string);
 extern const char *strbool(boolean_t bool);
 extern const char *strstring(const_string_t string);
 
-#endif	/* _STRING_H */
+#endif	/* _MIG_STRING_H */

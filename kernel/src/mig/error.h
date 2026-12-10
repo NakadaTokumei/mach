@@ -71,7 +71,7 @@
 #include <errno.h>
 
 #if	defined(__GNUC__)
-extern void fatal(const char *format, ...)
+extern _Noreturn void fatal(const char *format, ...)
 #if	__GNUC__ > 1
 			__attribute__ ((format (printf, 1, 2)))
 #endif
@@ -87,14 +87,13 @@ extern void error(const char *format, ...)
 #endif
 							;
 #else	/* not defined(__GNUC__) */
-extern void fatal(const char *format, ...);
+extern _Noreturn void fatal(const char *format, ...);
 extern void warn(const char *format, ...);
 extern void error(const char *format, ...);
 #endif	/* defined(__GNUC__) */
 
 extern const char *unix_error_string(int error_num);
-extern int sys_nerr;
-extern char *sys_errlist[];
+
 
 extern int errors;
 extern void set_program_name(const char *name);

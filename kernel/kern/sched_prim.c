@@ -418,7 +418,7 @@ decl_simple_lock_data(,	wait_lock[NUMQUEUES])
 
 /* NOTE: we want a small positive integer out of this */
 #define wait_hash(event) \
-	((((int)(event) < 0) ? ~(int)(event) : (int)(event)) % NUMQUEUES)
+	((((integer_t)(event) < 0) ? ~(integer_t)(event) : (integer_t)(event)) % NUMQUEUES)
 
 void wait_queue_init(void)
 {
@@ -859,6 +859,11 @@ thread_t thread_select(
 			}
 		}
 
+#ifdef AMD64_SCHED_BOOT
+        if (thread == THREAD_NULL)
+            panic("no runnable thread before idle initialization");
+#endif
+
 #if	MACH_FIXPRI
 		if (thread->policy == POLICY_TIMESHARE) {
 #endif	/* MACH_FIXPRI */
@@ -914,7 +919,11 @@ boolean_t thread_invoke(
 	 *	Check for stack-handoff.
 	 */
 	thread_lock(new_thread);
-	if ((old_thread->stack_privilege != current_stack()) &&
+	if (
+#ifdef AMD64_SCHED_BOOT
+        FALSE && /* AMD64 retains independent stacks for now. */
+#endif
+        (old_thread->stack_privilege != current_stack()) &&
 	    (continuation != (void (*)()) 0))
 	{
 	    switch (new_thread->state & TH_SWAP_STATE) {
@@ -1950,9 +1959,9 @@ void idle_thread_continue(void)
 			 * machine_idle is a machine dependent function,
 			 * to conserve power.
 			 */
-#if	POWER_SAVE
+#if	POWER_SAVE || defined(AMD64_SCHED_BOOT)
 			machine_idle(mycpu);
-#endif /* POWER_SAVE */
+#endif /* POWER_SAVE || AMD64_SCHED_BOOT */
 		}
 
 #ifdef	MARK_CPU_ACTIVE

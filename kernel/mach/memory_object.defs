@@ -121,18 +121,18 @@
 subsystem
 #if	KERNEL_USER
 	  KernelUser
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 #if	KERNEL_SERVER
 	  KernelServer
-#endif	KERNEL_SERVER
+#endif /* KERNEL_SERVER */
 		     memory_object 2200;
 
 #ifdef	KERNEL
 #include <norma_vm.h>
 #if	NORMA_VM
 userprefix k_;
-#endif	NORMA_VM
-#endif	KERNEL
+#endif /* NORMA_VM */
+#endif /* KERNEL */
 
 #include <mach/std_types.defs>
 #include <mach/mach_types.defs>
@@ -140,7 +140,7 @@ userprefix k_;
 #if	SEQNOS
 serverprefix seqnos_;
 serverdemux seqnos_memory_object_server;
-#endif	SEQNOS
+#endif /* SEQNOS */
 
 /*
  *	Initialize the specified memory object, providing
@@ -157,7 +157,7 @@ simpleroutine	memory_object_init(
 		memory_object		: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -183,14 +183,14 @@ simpleroutine	memory_object_terminate(
 						ctype: mach_port_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MOVE_RECEIVE
 						ctype: mach_port_t
 #if	KERNEL_USER
 		/* for compatibility with Mach 2.5 kernels */
 						, dealloc
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 						;
 		memory_object_name	: memory_object_name_t =
 						MACH_MSG_TYPE_MOVE_RECEIVE
@@ -198,7 +198,7 @@ simpleroutine	memory_object_terminate(
 #if	KERNEL_USER
 		/* for compatibility with Mach 2.5 kernels */
 						, dealloc
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 						);
 
 /*
@@ -231,7 +231,7 @@ simpleroutine	memory_object_copy(
 		old_memory_object	: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		old_memory_control	: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -243,7 +243,7 @@ simpleroutine	memory_object_copy(
 #if	KERNEL_USER
 		/* for compatibility with Mach 2.5 kernels */
 						, dealloc
-#endif	KERNEL_USER
+#endif /* KERNEL_USER */
 						);
 
 /*
@@ -257,7 +257,7 @@ simpleroutine	memory_object_data_request(
 		memory_object		: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -276,7 +276,7 @@ simpleroutine	memory_object_data_unlock(
 		memory_object		: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -298,7 +298,7 @@ simpleroutine	memory_object_data_write(
 		memory_object		: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -319,7 +319,7 @@ simpleroutine	memory_object_lock_completed(
 			ctype: mach_port_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -350,7 +350,7 @@ simpleroutine	memory_object_supply_completed(
 			ctype: mach_port_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -374,7 +374,7 @@ simpleroutine   memory_object_data_return(
 		memory_object		: memory_object_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		memory_control		: memory_object_control_t =
 						MACH_MSG_TYPE_MAKE_SEND
 						ctype: mach_port_t;
@@ -396,6 +396,6 @@ simpleroutine	memory_object_change_completed(
 			ctype: mach_port_t;
 #if	SEQNOS
 	msgseqno seqno			: mach_port_seqno_t;
-#endif	SEQNOS
+#endif /* SEQNOS */
 		may_cache		: boolean_t;
 		copy_strategy		: memory_object_copy_strategy_t);

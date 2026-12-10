@@ -1,0 +1,75 @@
+# AMD64 VM/IPC and cooperative scheduler source profile.
+# Option declarations are inherited from the historical common files.
+# Keep the original common files intact until full kernel bring-up.
+
+# Core primitives and allocation
+kern/strings.c                           standard
+kern/queue.c                             standard
+kern/lock.c                              optional cpus
+kern/counters.c                          standard
+kern/zalloc.c                            standard
+kern/kalloc.c                            standard
+
+# Virtual memory
+vm/vm_resident.c                         standard
+vm/vm_map.c                              standard
+vm/vm_object.c                           standard
+vm/vm_kern.c                             standard
+vm/vm_init.c                             standard
+vm/vm_fault.c                            standard
+vm/vm_pageout.c                          standard
+vm/memory_object.c                       standard
+vm/vm_external.c                         standard
+vm/vm_user.c                             standard
+
+# Processor/host and kernel IPC interfaces
+kern/processor.c                         standard
+kern/host.c                              standard
+kern/ipc_host.c                          standard
+kern/ipc_kobject.c                       standard
+kern/ipc_mig.c                           standard
+kern/ipc_tt.c                            standard
+
+# IPC objects, namespaces, and queues
+ipc/ipc_init.c                           standard
+ipc/ipc_space.c                          standard
+ipc/ipc_entry.c                          standard
+ipc/ipc_table.c                          standard
+ipc/ipc_splay.c                          standard
+ipc/ipc_hash.c                           standard
+ipc/ipc_object.c                         standard
+ipc/ipc_port.c                           standard
+ipc/ipc_pset.c                           standard
+ipc/ipc_right.c                          standard
+ipc/ipc_marequest.c                      standard
+ipc/ipc_notify.c                         standard
+ipc/ipc_thread.c                         standard
+ipc/ipc_mqueue.c                         standard
+ipc/ipc_kmsg.c                           standard
+ipc/mach_port.c                          standard
+
+# Original MIG-generated sources (relative to the configuration).
+./mach/memory_object_user.c              standard
+./mach/memory_object_default_user.c      standard
+./mach/mach_port_server.c                standard
+./mach/mach_boot_server.c                standard
+
+# Original scheduler and task/thread lifecycle.
+kern/ast.c                              standard
+kern/sched_prim.c                       standard
+kern/task.c                             standard
+kern/thread.c                           standard
+kern/thread_swap.c                      standard
+kern/timer.c                            standard
+kern/mach_clock.c                       standard
+kern/priority.c                         standard
+kern/mach_factor.c                      standard
+kern/machine.c                          standard
+kern/ipc_sched.c                        standard
+kern/syscall_emulation.c                standard
+kern/syscall_subr.c                     standard
+kern/eventcount.c                       standard
+ipc/mach_msg.c                          standard
+
+# Original Mach trap table (reviewed subset on AMD64).
+kern/syscall_sw.c                       standard

@@ -562,10 +562,10 @@ vm_offset_t pmap_steal_memory(
 	vm_offset_t addr, vaddr, paddr;
 
 	/*
-	 *	We round the size to an integer multiple.
+	 *	We round the size to a native word multiple.
 	 */
 
-	size = (size + 3) &~ 3;
+	size = (size + sizeof(vm_offset_t) - 1) & ~(sizeof(vm_offset_t) - 1);
 
 	/*
 	 *	If this is the first call to pmap_steal_memory,
@@ -589,6 +589,8 @@ vm_offset_t pmap_steal_memory(
 	 */
 
 	addr = virtual_space_start;
+	if (size > virtual_space_end - addr)
+		panic("pmap_steal_memory: virtual space exhausted");
 	virtual_space_start += size;
 
 	/*

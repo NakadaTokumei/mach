@@ -63,14 +63,14 @@
  */
 struct exec
 {
-  long a_magic;			/* Use macros N_MAGIC, etc for access */
-  unsigned long a_text;		/* length of text, in bytes */
-  unsigned long a_data;		/* length of data, in bytes */
-  unsigned long a_bss;		/* length of uninitialized data area for file, in bytes */
-  unsigned long a_syms;		/* length of symbol table data in file, in bytes */
-  unsigned long a_entry;	/* start address */
-  unsigned long a_trsize;	/* length of relocation info for text, in bytes */
-  unsigned long a_drsize;	/* length of relocation info for data, in bytes */
+  unsigned int a_magic;			/* Use macros N_MAGIC, etc for access */
+  unsigned int a_text;		/* length of text, in bytes */
+  unsigned int a_data;		/* length of data, in bytes */
+  unsigned int a_bss;		/* length of uninitialized data area for file, in bytes */
+  unsigned int a_syms;		/* length of symbol table data in file, in bytes */
+  unsigned int a_entry;	/* start address */
+  unsigned int a_trsize;	/* length of relocation info for text, in bytes */
+  unsigned int a_drsize;	/* length of relocation info for data, in bytes */
 };
 
 /* Code indicating object file or impure executable.  */

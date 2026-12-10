@@ -499,7 +499,9 @@ mach_msg_trap(msg, option, send_size, rcv_size, rcv_name, time_out, notify)
 {
 	mach_msg_return_t mr;
 
-#ifndef	KEEP_STACKS
+#if !defined(KEEP_STACKS) && !defined(AMD64_USER_TRAPS)
+	/* AMD64 uses the original slow send/receive path: fast RPC stack
+	 * handoff and direct user accesses have not been audited. */
 	/* first check for common cases */
 
 	if (option == (MACH_SEND_MSG|MACH_RCV_MSG)) {
@@ -1015,6 +1017,7 @@ mach_msg_trap(msg, option, send_size, rcv_size, rcv_name, time_out, notify)
 			 *	We can use the optimized receive code,
 			 *	because the receiver is using no options.
 			 */
+#ifndef AMD64_USER_TRAPS /* Exception delivery is not yet ported. */
 		} else if ((receiver->swap_func ==
 				(void (*)()) exception_raise_continue) &&
 			   thread_handoff(self, mach_msg_continue, receiver)) {
@@ -1043,6 +1046,7 @@ mach_msg_trap(msg, option, send_size, rcv_size, rcv_name, time_out, notify)
 			exception_raise_continue_fast(dest_port, kmsg);
 			/*NOTREACHED*/
 			return MACH_MSG_SUCCESS;
+#endif
 		} else if ((send_size <= receiver->ith_msize) &&
 			   thread_handoff(self, mach_msg_continue, receiver)) {
 			assert(current_thread() == receiver);

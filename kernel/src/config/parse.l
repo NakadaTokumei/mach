@@ -1,3 +1,4 @@
+%option noyywrap
 %{
 /* 
  * Mach Operating System
@@ -135,7 +136,7 @@ struct kt {
 	{ "am",		ADDRMOD },		/* MIPS */
 	{ "mbii",	MBII },			/* MIPS */
  	{ "vme",	VME },			/* MIPS */
-#endif	mips
+#endif /* mips */
         { "high",       HIGH },                 /* I386 */
         { "memory",     MEMORY },               /* I386 */
         { "irq",        IRQ },                  /* I386 */
@@ -145,7 +146,7 @@ struct kt {
 	{ 0, 0 },
 };
 %}
-WORD	([A-Za-z_][-A-Za-z_]*|[A-Z][-A-Za-z_0-9]*)
+WORD	([A-Za-z_][-A-Za-z_]*|[A-Z][-A-Za-z_0-9]*|amd64)
 %%
 {WORD}		{
 			int i;
@@ -180,7 +181,7 @@ WORD	([A-Za-z_][-A-Za-z_]*|[A-Z][-A-Za-z_0-9]*)
 			return NUMBER;
 		}
 [0-9]"."[0-9]*	{
-			double atof();
+			
 			yylval.val = (int) (60 * atof(yytext) + 0.5);
 			return FPNUMBER;
 		}
@@ -202,7 +203,7 @@ WORD	([A-Za-z_][-A-Za-z_]*|[A-Z][-A-Za-z_0-9]*)
 			return SEMICOLON;
 		}
 #.*		{	/* Ignored (comment) */;	}
-[ \t]*		{	/* Ignored (white space) */;	}
+[ \t]+		{	/* Ignored (white space) */;	}
 ";"		{	return SEMICOLON;		}
 ","		{	return COMMA;			}
 "="		{	return EQUALS;			}
@@ -227,8 +228,8 @@ vme32d32        {       return VME32D32;                }
  *	string is not a keyword otherwise it returns the keyword number
  */
 
-kw_lookup(word)
-register char *word;
+int
+kw_lookup(char *word)
 {
 	register struct kt *kp;
 
@@ -242,19 +243,19 @@ register char *word;
  * Number conversion routines
  */
 
-octal(str)
-char *str;
+int
+octal(char *str)
 {
-	int num;
+	unsigned int num;
 
 	(void) sscanf(str, "%o", &num);
 	return num;
 }
 
-hex(str)
-char *str;
+int
+hex(char *str)
 {
-	int num;
+	unsigned int num;
 
 	(void) sscanf(str+2, "%x", &num);
 	return num;

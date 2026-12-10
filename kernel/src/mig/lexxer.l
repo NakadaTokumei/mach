@@ -1,8 +1,4 @@
-%k 10000
-%n 5000
-%a 20000
-%e 10000
-%p 25000
+%option noyywrap yylineno
 
 Ident		([A-Za-z_][A-Za-z_0-9]*)
 Number		([0-9]+)
@@ -146,17 +142,13 @@ FileName	({QString}|{AString})
     RETURN(syIPCFlag);							\
 }
 
-#ifdef	__386BSD__
 static int oldYYBegin;
-#define yybgin yy_start
-#else
-static struct yysvf *oldYYBegin;
-#endif
+extern void yyerror(const char *);
 
-static void doSharp(const char *body); /* process body of # directives */
+static void doSharp(char *body); /* process body of # directives */
 %}
 
-%Start	Normal String FileName QString SkipToEOL
+%s	Normal String FileName QString SkipToEOL
 
 %%
 
@@ -265,16 +257,16 @@ static void doSharp(const char *body); /* process body of # directives */
 			  BEGIN Normal; RETURN(syQString); }
 
 ^\#[ \t]*{Number}[ \t]*\"[^"]*\"	{ doSharp(yytext+1);
-					  oldYYBegin = yybgin;
+					  oldYYBegin = YY_START;
 					  BEGIN SkipToEOL; }
 ^\#\ *{Number}				{ doSharp(yytext+1);
-					  oldYYBegin = yybgin;
+					  oldYYBegin = YY_START;
 					  BEGIN SkipToEOL; }
 ^\#					{ yyerror("illegal # directive");
-					  oldYYBegin = yybgin;
+					  oldYYBegin = YY_START;
 					  BEGIN SkipToEOL; }
 
-<SkipToEOL>\n		yybgin = oldYYBegin;
+<SkipToEOL>\n		BEGIN(oldYYBegin);
 <SkipToEOL>.		;
 
 [ \t\n]			;
@@ -307,7 +299,7 @@ LookFileName(void)
 }
 
 static void
-doSharp(const char *body)
+doSharp(char *body)
 {
     register const char *startName;
 

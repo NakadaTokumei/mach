@@ -1,0 +1,123 @@
+/* Small standalone bootstrap service for the AMD64 bring-up profile.
+ * Uses the original Mach bootstrap special port and generated MIG clients.
+ * This is not the historical device/default-pager bootstrap executable. */
+#include <mach/mach_traps.h>
+#include <mach/mach_port.h>
+#include <mach/mach_interface.h>
+#include <mach/mig_support.h>
+#include <mach/task_special_ports.h>
+#include <mach/thread_status.h>
+
+extern void _start(void);
+
+struct right_message {
+    mach_msg_header_t head;
+    mach_msg_type_t type;
+    mach_port_t right;
+};
+
+_Static_assert(sizeof(struct right_message) == 56, "LP64 inline right message");
+
+static mach_msg_return_t send_header(mach_port_t port, mach_msg_id_t id,
+    mach_msg_type_name_t disposition)
+{
+    mach_msg_header_t m = {0};
+    m.msgh_bits = MACH_MSGH_BITS(disposition, 0);
+    m.msgh_remote_port = port;
+    m.msgh_id = id;
+    return mach_msg(&m, MACH_SEND_MSG, sizeof(m), 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+}
+
+static _Noreturn void park(void)
+{
+    mach_port_t port = mach_reply_port();
+    mach_msg_header_t m;
+    for (;;) {
+        (void)mach_msg(&m, MACH_RCV_MSG, 0, sizeof(m), port, 0, MACH_PORT_NULL);
+    }
+}
+
+static _Noreturn void fail(mach_port_t report, unsigned step)
+{
+    if (MACH_PORT_VALID(report))
+        (void)send_header(report, 6790 + step, MACH_MSG_TYPE_COPY_SEND);
+    park();
+}
+
+static _Noreturn void child_main(void)
+{
+    mach_port_t task = mach_task_self(), bootstrap, reply = mach_reply_port();
+    if (task_get_bootstrap_port(task, &bootstrap) || !MACH_PORT_VALID(bootstrap)) park();
+    struct right_message msg = {0};
+    msg.head.msgh_bits = MACH_MSGH_BITS_COMPLEX |
+        MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+    msg.head.msgh_remote_port = bootstrap;
+    msg.head.msgh_local_port = reply;
+    msg.head.msgh_id = 6710;
+    msg.type = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_MAKE_SEND,
+        .msgt_size = 64, .msgt_number = 1, .msgt_inline = 1 };
+    msg.right = reply;
+    if (mach_msg(&msg.head, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT,
+        sizeof(msg), sizeof(msg), reply, 5000, MACH_PORT_NULL)) park();
+    mach_port_type_t type;
+    if (msg.head.msgh_id != 6711 || !(msg.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) ||
+        msg.head.msgh_size != sizeof(msg) || msg.type.msgt_name != MACH_MSG_TYPE_PORT_SEND ||
+        msg.right != reply || mach_port_type(task, reply, &type) ||
+        !(type & MACH_PORT_TYPE_SEND)) park();
+    if (send_header(bootstrap, 6712, MACH_MSG_TYPE_COPY_SEND)) park();
+    park();
+}
+
+static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
+    mach_port_t report)
+{
+    mach_port_t task = mach_task_self(), bootstrap, child, thread;
+    mach_port_type_t type;
+    if (task_get_bootstrap_port(task, &bootstrap) || bootstrap != receive ||
+        mach_port_type(task, receive, &type) || !(type & MACH_PORT_TYPE_RECEIVE)) fail(report, 1);
+    if (host_priv == mach_host_self() || mach_port_type(task, host_priv, &type) ||
+        !(type & MACH_PORT_TYPE_SEND)) fail(report, 2);
+    /* Fork the image with the original VM COW policy. The child inherits
+     * only the bootstrap special port, not the privileged host name. */
+    if (task_create(task, TRUE, &child) || thread_create(child, &thread)) fail(report, 3);
+    struct amd64_thread_state state = { .rip = (natural_t)_start,
+        .rsp = 0x4000c000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202, .rdi = 1 };
+    if (thread_set_state(thread, AMD64_THREAD_STATE, (thread_state_t)&state,
+        AMD64_THREAD_STATE_COUNT) || thread_resume(thread)) fail(report, 4);
+    struct right_message msg = {0};
+    if (mach_msg(&msg.head, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(msg), receive,
+        5000, MACH_PORT_NULL)) fail(report, 5);
+    if (msg.head.msgh_id != 6710 || msg.head.msgh_size != sizeof(msg) ||
+        !(msg.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) ||
+        msg.type.msgt_name != MACH_MSG_TYPE_PORT_SEND ||
+        mach_port_type(task, msg.right, &type) || !(type & MACH_PORT_TYPE_SEND) ||
+        !MACH_PORT_VALID(msg.head.msgh_remote_port)) fail(report, 6);
+    mach_port_t right = msg.right;
+    msg.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
+    msg.head.msgh_local_port = MACH_PORT_NULL;
+    msg.head.msgh_id = 6711;
+    msg.type.msgt_name = MACH_MSG_TYPE_COPY_SEND;
+    if (mach_msg(&msg.head, MACH_SEND_MSG, sizeof(msg), 0, MACH_PORT_NULL, 0, MACH_PORT_NULL) ||
+        mach_port_deallocate(task, right)) fail(report, 7);
+    if (mach_msg(&msg.head, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(msg), receive,
+        5000, MACH_PORT_NULL) || msg.head.msgh_id != 6712) fail(report, 8);
+    if (task_terminate(child) || mach_port_deallocate(task, thread) ||
+        mach_port_deallocate(task, child)) fail(report, 9);
+    if (send_header(report, 6700, MACH_MSG_TYPE_COPY_SEND)) park();
+    /* A minimal persistent ping service. No diagnostic completion gate. */
+    for (;;) {
+        mach_msg_header_t ping = {0};
+        if (!mach_msg(&ping, MACH_RCV_MSG, 0, sizeof(ping), receive, 0, MACH_PORT_NULL) &&
+            MACH_PORT_VALID(ping.msgh_remote_port) &&
+            MACH_MSGH_BITS_REMOTE(ping.msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE)
+            (void)send_header(ping.msgh_remote_port, ping.msgh_id + 100, MACH_MSG_TYPE_MOVE_SEND_ONCE);
+    }
+}
+
+_Noreturn void bootstrap_main(unsigned long role, mach_port_t receive,
+    mach_port_t host_priv, mach_port_t report)
+{
+    mig_init(0);
+    if (role == 1) child_main();
+    server_main(receive, host_priv, report);
+}

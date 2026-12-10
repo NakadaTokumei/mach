@@ -92,11 +92,22 @@
 #define B_ARG2	16(%ebp)
 #define B_ARG3	20(%ebp)
 
-#define ALIGN 	2
+#ifdef __ELF__
+#define ALIGN 4
+#else
+#define ALIGN 2
+#endif
 #define	LCL(x)	x
 
 #define LB(x,n) n
-#ifdef	__STDC__
+#if defined(__ELF__)
+#define EXT(x) x
+#define LEXT(x) x ## :
+#define LCLL(x) x ## :
+#define gLB(n) n ## :
+#define LBb(x,n) n ## b
+#define LBf(x,n) n ## f
+#elif defined(__STDC__)
 #define EXT(x) _ ## x
 #define LEXT(x) _ ## x ## :
 #define LCLL(x) x ## :

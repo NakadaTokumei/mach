@@ -810,7 +810,7 @@ itMakeCountType(void)
 }
 
 extern ipc_type_t *
-itMakeIntType()
+itMakeIntType(void)
 {
     ipc_type_t *it = itAlloc();
 
@@ -1042,9 +1042,7 @@ itCheckIntType(identifier_t name, const ipc_type_t *it)
 	error("argument %s isn't a proper integer", name);
 }
 void
-itCheckNaturalType(name, it)
-    identifier_t name;
-    ipc_type_t *it;
+itCheckNaturalType(identifier_t name, ipc_type_t *it)
 {
     if ((it->itInName != word_size_name) ||
 	(it->itOutName != word_size_name) ||
