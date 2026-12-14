@@ -165,6 +165,9 @@
 #include <ipc/ipc_thread.h>
 #include <ipc/ipc_entry.h>
 #include <ipc/mach_msg.h>
+#ifdef AMD64_USER_TRAPS
+#include <machine/user.h>
+#endif
 
 
 
@@ -248,6 +251,14 @@ mach_msg_send(msg, option, send_size, time_out, notify)
 				     time_out);
 
 	if (mr != MACH_MSG_SUCCESS) {
+#ifdef AMD64_USER_TRAPS
+        /* A failed send can return rights and OOL mappings to the sender.
+         * Do not publish them if the return buffer is no longer writable. */
+        if (amd64_user_write_check((vm_offset_t)msg, kmsg->ikm_header.msgh_size)) {
+            ipc_kmsg_destroy(kmsg);
+            return mr | MACH_MSG_VM_SPACE;
+        }
+#endif
 		mr |= ipc_kmsg_copyout_pseudo(kmsg, space, map);
 
 		assert(kmsg->ikm_marequest == IMAR_NULL);
@@ -296,6 +307,11 @@ mach_msg_receive(msg, option, rcv_size, rcv_name, time_out, notify)
 	mach_port_seqno_t seqno;
 	mach_msg_return_t mr;
 
+#ifdef AMD64_USER_TRAPS
+    /* Do not dequeue anything if even the header cannot be returned. */
+    if (amd64_user_write_check((vm_offset_t)msg, sizeof *msg))
+        return MACH_RCV_INVALID_DATA;
+#endif
 	mr = ipc_mqueue_copyin(space, rcv_name, &mqueue, &object);
 	if (mr != MACH_MSG_SUCCESS)
 		return mr;
@@ -329,9 +345,15 @@ mach_msg_receive(msg, option, rcv_size, rcv_name, time_out, notify)
 
 				assert(real_size > rcv_size);
 
+#ifdef AMD64_USER_TRAPS
+                if (copyout((vm_offset_t) &real_size,
+                            (vm_offset_t) &msg->msgh_size, sizeof(real_size)))
+                    mr = MACH_RCV_INVALID_DATA;
+#else
 				(void) copyout((vm_offset_t) &real_size,
 					       (vm_offset_t) &msg->msgh_size,
 					       sizeof(mach_msg_size_t));
+#endif
 			}
 
 			return mr;
@@ -351,12 +373,25 @@ mach_msg_receive(msg, option, rcv_size, rcv_name, time_out, notify)
 
 		kmsg->ikm_header.msgh_seqno = seqno;
 		if (kmsg->ikm_header.msgh_size > rcv_size) {
+#ifdef AMD64_USER_TRAPS
+            if (amd64_user_write_check((vm_offset_t)msg, sizeof *msg)) {
+                ipc_kmsg_destroy(kmsg);
+                return MACH_RCV_INVALID_DATA;
+            }
+#endif
 			ipc_kmsg_copyout_dest(kmsg, space);
 			(void) ipc_kmsg_put(msg, kmsg, sizeof *msg);
 			return MACH_RCV_TOO_LARGE;
 		}
 	}
 
+#ifdef AMD64_USER_TRAPS
+    /* Validate before translating rights or mapping OOL payloads. */
+    if (amd64_user_write_check((vm_offset_t)msg, kmsg->ikm_header.msgh_size)) {
+        ipc_kmsg_destroy(kmsg);
+        return MACH_RCV_INVALID_DATA;
+    }
+#endif
 	if (option & MACH_RCV_NOTIFY) {
 		if (notify == MACH_PORT_NULL)
 			mr = MACH_RCV_INVALID_NOTIFY;
@@ -420,9 +455,15 @@ mach_msg_receive_continue()
 
 				assert(real_size > rcv_size);
 
+#ifdef AMD64_USER_TRAPS
+                if (copyout((vm_offset_t) &real_size,
+                            (vm_offset_t) &msg->msgh_size, sizeof(real_size)))
+                    mr = MACH_RCV_INVALID_DATA;
+#else
 				(void) copyout((vm_offset_t) &real_size,
 					       (vm_offset_t) &msg->msgh_size,
 					       sizeof(mach_msg_size_t));
+#endif
 			}
 
 			thread_syscall_return(mr);
@@ -445,6 +486,12 @@ mach_msg_receive_continue()
 
 		kmsg->ikm_header.msgh_seqno = seqno;
 		if (kmsg->ikm_header.msgh_size > rcv_size) {
+#ifdef AMD64_USER_TRAPS
+            if (amd64_user_write_check((vm_offset_t)msg, sizeof *msg)) {
+                ipc_kmsg_destroy(kmsg);
+                thread_syscall_return(MACH_RCV_INVALID_DATA);
+            }
+#endif
 			ipc_kmsg_copyout_dest(kmsg, space);
 			(void) ipc_kmsg_put(msg, kmsg, sizeof *msg);
 			thread_syscall_return(MACH_RCV_TOO_LARGE);
@@ -452,6 +499,13 @@ mach_msg_receive_continue()
 		}
 	}
 
+#ifdef AMD64_USER_TRAPS
+    /* Validate before translating rights or mapping OOL payloads. */
+    if (amd64_user_write_check((vm_offset_t)msg, kmsg->ikm_header.msgh_size)) {
+        ipc_kmsg_destroy(kmsg);
+        thread_syscall_return(MACH_RCV_INVALID_DATA);
+    }
+#endif
 	if (option & MACH_RCV_NOTIFY) {
 		if (notify == MACH_PORT_NULL)
 			mr = MACH_RCV_INVALID_NOTIFY;

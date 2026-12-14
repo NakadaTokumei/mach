@@ -10,6 +10,7 @@
 #include <kern/sched_prim.h>
 #include <kern/syscall_sw.h>
 #include <mach/message.h>
+#include <mach/exception.h>
 #include <mach/mach_traps.h>
 #include <vm/vm_map.h>
 #include <vm/vm_kern.h>
@@ -39,9 +40,9 @@ unsigned long amd64_mach_trap_call(struct amd64_trap_frame *f)
             break;
         /* Receive capacity includes original MIG inline info arrays; send
          * remains limited to one page. Inline rights are validated after the message is copied.
-         * OOL descriptors and notification options remain disabled. */
+         * Scalar OOL and bounded send-right arrays are validated by the body walker; trap notification options remain disabled. */
         const unsigned long options = MACH_SEND_MSG | MACH_RCV_MSG |
-            MACH_SEND_TIMEOUT | MACH_RCV_TIMEOUT;
+            MACH_SEND_TIMEOUT | MACH_RCV_TIMEOUT | MACH_RCV_LARGE;
         if ((f->rsi & ~options) || f->r12 != MACH_PORT_NULL)
             break;
         if ((f->rsi & MACH_RCV_MSG) && f->r10 < sizeof(mach_msg_header_t))
@@ -135,4 +136,42 @@ _Noreturn void thread_syscall_return(kern_return_t result)
     thread_set_syscall_return(user_thread(), result);
     thread_exception_return();
     amd64_vm_boot_fail("user return unexpectedly returned");
+}
+
+/* The original exception continuation may discard the kernel stack. Save
+ * the complete frame before lowering SPL; the server can then change it
+ * with thread_set_state before thread_exception_return enters CPL3. */
+extern void exception(integer_t, integer_t, integer_t);
+_Noreturn void amd64_user_exception(struct amd64_trap_frame *frame,
+    integer_t type, integer_t code, integer_t subcode)
+{
+    thread_t self = user_thread();
+    self->pcb->user_state = *frame;
+    (void)spl0();
+    exception(type, code, subcode);
+    amd64_vm_boot_fail("Mach exception returned");
+}
+
+int amd64_user_trap_exception(struct amd64_trap_frame *frame)
+{
+    if (frame->cs != AMD64_USER_CS || frame->ss != AMD64_USER_DS)
+        return 0;
+    integer_t type;
+    switch (frame->vector) {
+    case 0: case 4: case 5: case 7: case 16: case 19:
+        type = EXC_ARITHMETIC;
+        break;
+    case 1: case 3:
+        type = EXC_BREAKPOINT;
+        break;
+    case 6: case 11: case 12: case 13: case 17:
+        type = EXC_BAD_INSTRUCTION;
+        break;
+    default:
+        /* NMI, double fault, machine check, reserved and IRQ vectors
+         * must never be interpreted as recoverable user exceptions. */
+        return 0;
+    }
+    amd64_user_exception(frame, type, (integer_t)frame->vector,
+        (integer_t)frame->error);
 }

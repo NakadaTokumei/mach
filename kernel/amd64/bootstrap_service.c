@@ -92,6 +92,7 @@ _Noreturn void amd64_bootstrap_start(void)
         "bootstrap service/client handshake");
     ipc_kmsg_destroy(message);
     amd64_console_puts("Mach bootstrap: userspace child / inline right RPC / service handshake PASS\r\n");
+    amd64_console_puts("Mach exception: original userspace MIG / UD / LP64 PF / INT3 / state recovery / dead-name PASS\r\n");
     amd64_console_puts("Mach bootstrap: persistent service running (no debug-exit)\r\n");
     /* Keep the supervisor and service alive; the idle thread handles IRQs. */
     for (;;) {

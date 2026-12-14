@@ -161,9 +161,12 @@ if '--user-traps' in sys.argv:
     print('amd64 Mach trap / user copy / AST symbols: PASS (not runtime)')
 
 if '--user-faults' in sys.argv:
-    for name in ('amd64_user_page_fault', 'amd64_user_fault_resolve', 'vm_map_fork', 'vm_fault'):
+    for name in ('amd64_user_page_fault', 'amd64_user_fault_resolve', 'vm_map_fork', 'vm_fault',
+                 'amd64_user_exception', 'amd64_user_trap_exception', 'exception',
+                 'exception_try_task', 'exception_raise', 'exception_raise_continue',
+                 'exception_raise_continue_slow'):
         assert symbols[name][1] > 0, name
-    print('amd64 user fault / VM fork symbols: PASS (not runtime)')
+    print('amd64 user fault / VM fork / original exception delivery symbols: PASS (not runtime)')
 
 if '--user-rpc' in sys.argv:
     for name in ('amd64_user_rpc_checks', 'mach_server_routine', 'mach_port_server_routine'):

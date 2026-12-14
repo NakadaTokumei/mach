@@ -79,3 +79,13 @@ check-mach-bootstrap: check-mach-user-elf
 	$(PYTHON) $(ROOT)/tests/modern/amd64-bootstrap.py $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf
 run-bootstrap: check-mach-bootstrap
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf -append mach-bootstrap
+
+.PHONY: check-mach-ool check-mach-ool-native
+check-mach-ool: check-mach-bootstrap
+check-mach-ool-native: check-mach-bootstrap-native
+
+# Phase 7.2: structural checks and the native IPC/continuation regression.
+# Actual CPL3 recovery and the MIG exception server run via run-bootstrap.
+.PHONY: check-mach-exception check-mach-exception-native
+check-mach-exception: check-mach-bootstrap
+check-mach-exception-native: check-mach-ool-native

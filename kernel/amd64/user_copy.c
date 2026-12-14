@@ -11,7 +11,7 @@
 #include <mach/vm_param.h>
 
 static int user_copy(vm_offset_t user, vm_offset_t kernel, vm_size_t size,
-    unsigned int writing)
+    unsigned int writing, unsigned int transfer)
 {
     if (!size)
         return 0;
@@ -49,10 +49,12 @@ static int user_copy(vm_offset_t user, vm_offset_t kernel, vm_size_t size,
             (prot & required) != required)
             goto fail;
     }
-    unsigned char *dst = (void *)(writing ? user : kernel);
-    const unsigned char *src = (const void *)(writing ? kernel : user);
-    for (vm_size_t i = 0; i < size; ++i)
-        dst[i] = src[i];
+    if (transfer) {
+        unsigned char *dst = (void *)(writing ? user : kernel);
+        const unsigned char *src = (const void *)(writing ? kernel : user);
+        for (vm_size_t i = 0; i < size; ++i)
+            dst[i] = src[i];
+    }
     splx(s);
     return 0;
 fail:
@@ -62,11 +64,11 @@ fail:
 
 int copyin(vm_offset_t from, vm_offset_t to, vm_size_t size)
 {
-    return user_copy(from, to, size, 0);
+    return user_copy(from, to, size, 0, 1);
 }
 int copyout(vm_offset_t from, vm_offset_t to, vm_size_t size)
 {
-    return user_copy(to, from, size, 1);
+    return user_copy(to, from, size, 1, 1);
 }
 int copyinmsg(vm_offset_t from, vm_offset_t to, vm_size_t size)
 {
@@ -75,4 +77,10 @@ int copyinmsg(vm_offset_t from, vm_offset_t to, vm_size_t size)
 int copyoutmsg(vm_offset_t from, vm_offset_t to, vm_size_t size)
 {
     return copyout(from, to, size);
+}
+
+/* Check/fault writable pages before IPC publishes rights into a namespace. */
+int amd64_user_write_check(vm_offset_t address, vm_size_t size)
+{
+    return user_copy(address, 0, size, 1, 0);
 }

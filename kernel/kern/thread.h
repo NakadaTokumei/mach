@@ -362,9 +362,9 @@ struct thread {
 		} receive;
 		struct {
 			struct ipc_port *port;
-			int exc;
-			int code;
-			int subcode;
+			integer_t exc;
+			integer_t code;
+			integer_t subcode;
 		} exception;
 		void *other;		/* catch-all for other state */
 	} saved;

@@ -31,8 +31,9 @@ for off in range(symtab[4], symtab[4]+symtab[5], symtab[9]):
     symbols[name] = value
 for name in ('_start','port_rpc_main','mach_msg','mach_msg_trap','mig_get_reply_port',
              'mach_port_type','mach_port_allocate','mach_port_mod_refs','mach_port_destroy',
-             'mach_port_deallocate','mach_port_get_refs','task_info','thread_info',
-             'vm_allocate','vm_protect','vm_deallocate'):
+             'mach_port_deallocate','mach_port_get_refs','mach_port_request_notification','task_info','thread_info',
+             'vm_allocate','vm_protect','vm_deallocate', 'task_get_special_port',
+             'task_set_special_port', 'thread_get_special_port', 'thread_set_special_port'):
     assert 0x40000000 <= symbols[name] < 0x40004000, name
 text = (root / 'text.bin').read_bytes()
 assert b'\xcd\x80' in text and b'\xcd\x81' in text, 'hardware trap wrappers'

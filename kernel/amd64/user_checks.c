@@ -8,9 +8,15 @@
 #include <machine/irq.h>
 #include <kern/time_out.h>
 #include <mach/message.h>
+#include <mach/exception.h>
+#include <mach/mig_errors.h>
+#include <mach/task_special_ports.h>
+#include <mach/thread_special_ports.h>
 #include <stddef.h>
 #include <ipc/ipc_space.h>
 #include <ipc/ipc_port.h>
+#include <ipc/ipc_kmsg.h>
+extern mach_msg_return_t mach_msg_send_from_kernel(mach_msg_header_t *, mach_msg_size_t);
 extern kern_return_t mach_port_type(ipc_space_t, mach_port_t, mach_port_type_t *);
 #include <kern/task.h>
 #include <kern/thread.h>
@@ -66,6 +72,86 @@ static void require(int ok, const char *message)
         amd64_vm_boot_fail(message);
 }
 
+/* Test the original thread-to-task fallback using real IPC queues in both
+ * the Linux model and hardware. A synthetic high address checks LP64 in the
+ * model; the hardware probe still faults on its actual stack guard. */
+static vm_offset_t unresolved_address(void)
+{
+#ifdef AMD64_VM_NATIVE_TEST
+    return 0x123456789000UL;
+#else
+    return stack_va - PAGE_SIZE;
+#endif
+}
+
+struct exception_request {
+    mach_msg_header_t head;
+    mach_msg_type_t thread_type;
+    mach_port_t thread;
+    mach_msg_type_t task_type;
+    mach_port_t task;
+    mach_msg_type_t exception_type;
+    integer_t exception;
+    mach_msg_type_t code_type;
+    integer_t code;
+    mach_msg_type_t subcode_type;
+    integer_t subcode;
+};
+_Static_assert(sizeof(struct exception_request) == 120, "exc.defs request");
+
+static int exception_scalar(mach_msg_type_t type)
+{
+    return type.msgt_name == MACH_MSG_TYPE_INTEGER_64 &&
+        type.msgt_size == 64 && type.msgt_number == 1 &&
+        type.msgt_inline && !type.msgt_longform;
+}
+
+static void reject_exception(ipc_port_t port)
+{
+    ipc_kmsg_t request;
+    mach_port_seqno_t seq;
+    imq_lock(&port->ip_messages);
+    require(ipc_mqueue_receive(&port->ip_messages, MACH_MSG_OPTION_NONE,
+        sizeof(struct exception_request), 0, FALSE, 0, &request, &seq) ==
+        MACH_MSG_SUCCESS, "exception request receive");
+    struct exception_request *m = (void *)&request->ikm_header;
+    require(m->head.msgh_size == sizeof(*m) && m->head.msgh_id == 2400 &&
+        m->head.msgh_bits == (MACH_MSGH_BITS_COMPLEX |
+            MACH_MSGH_BITS(MACH_MSG_TYPE_PORT_SEND, MACH_MSG_TYPE_PORT_SEND_ONCE)) &&
+        m->head.msgh_remote_port == (mach_port_t)port &&
+        MACH_PORT_VALID(m->head.msgh_local_port) &&
+        m->thread == (mach_port_t)user_thread->ith_self &&
+        m->task == (mach_port_t)user_task->itk_self &&
+        m->thread_type.msgt_name == MACH_MSG_TYPE_PORT_SEND &&
+        m->task_type.msgt_name == MACH_MSG_TYPE_PORT_SEND &&
+        exception_scalar(m->exception_type) && exception_scalar(m->code_type) &&
+        exception_scalar(m->subcode_type) && m->exception == EXC_BAD_ACCESS &&
+        m->code == KERN_INVALID_ADDRESS && (vm_offset_t)m->subcode == unresolved_address(),
+        "exception original request / full subcode / rights");
+    struct amd64_thread_state state = {0};
+    natural_t count = AMD64_THREAD_STATE_COUNT;
+    require(thread_get_state(user_thread, AMD64_THREAD_STATE, (natural_t *)&state,
+        &count) == KERN_SUCCESS && count == AMD64_THREAD_STATE_COUNT &&
+        state.rip == user_thread->pcb->user_state.rip && state.cs == AMD64_USER_CS,
+        "exception blocked thread state");
+    /* Move the request's reply send-once right into a regular MIG error
+     * reply. Destruction of the request consumes the other three rights. */
+    mig_reply_header_t reply = {0};
+    reply.Head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
+    reply.Head.msgh_size = sizeof(reply);
+    reply.Head.msgh_remote_port = m->head.msgh_local_port;
+    reply.Head.msgh_id = 2500;
+    reply.RetCodeType = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_INTEGER_32,
+        .msgt_size = 32, .msgt_number = 1, .msgt_inline = 1 };
+    reply.RetCode = KERN_FAILURE;
+    m->head.msgh_local_port = MACH_PORT_NULL;
+    m->head.msgh_bits = MACH_MSGH_BITS_COMPLEX |
+        MACH_MSGH_BITS(MACH_MSG_TYPE_PORT_SEND, 0);
+    ipc_kmsg_destroy(request);
+    require(mach_msg_send_from_kernel(&reply.Head, sizeof(reply)) == MACH_MSG_SUCCESS,
+        "exception rejection reply");
+}
+
 static void reserve_page(task_t task, vm_offset_t va)
 {
     vm_offset_t addr = va;
@@ -119,7 +205,7 @@ static _Noreturn void finish_worker(void)
     struct amd64_trap_frame fault = current_thread()->pcb->user_state;
     fault.vector = AMD64_TRAP_PF;
     fault.error = 4; /* user read, not present */
-    (void)amd64_user_page_fault(&fault, stack_va - PAGE_SIZE);
+    (void)amd64_user_page_fault(&fault, unresolved_address());
     amd64_vm_boot_fail("terminated user fault returned");
 }
 
@@ -378,6 +464,14 @@ void amd64_user_checks(void)
     timeout(user_watchdog, 0, 500);
     /* Default thread_create continuation is original thread_bootstrap_return. */
 #endif
+    ipc_port_t thread_exc = ipc_port_alloc_reply();
+    ipc_port_t task_exc = ipc_port_alloc_reply();
+    require(IP_VALID(thread_exc) && IP_VALID(task_exc) &&
+        thread_set_special_port(user_thread, THREAD_EXCEPTION_PORT,
+            ipc_port_make_send(thread_exc)) == KERN_SUCCESS &&
+        task_set_special_port(user_task, TASK_EXCEPTION_PORT,
+            ipc_port_make_send(task_exc)) == KERN_SUCCESS,
+        "exception special port setup");
     thread_doswapin(user_thread);
     require(thread_resume(user_thread) == KERN_SUCCESS, "user probe resume");
     while (progress != 4) {
@@ -390,6 +484,9 @@ void amd64_user_checks(void)
         }
 #endif
     }
+    reject_exception(thread_exc);
+    reject_exception(task_exc);
+    amd64_console_puts("Mach exception: original thread -> task fallback / LP64 message / blocked thread state PASS\r\n");
     for (unsigned int i = 0; i < 64 && user_thread->active; ++i) {
 #ifndef AMD64_VM_NATIVE_TEST
         /* The final probe gate can wake us before the guard access. Let
@@ -403,11 +500,11 @@ void amd64_user_checks(void)
         thread_block(0);
 #endif
     }
-    require(!user_thread->active && user_thread->pcb->user_fault_address == stack_va - PAGE_SIZE &&
+    require(!user_thread->active && user_thread->pcb->user_fault_address == unresolved_address() &&
         user_thread->pcb->user_fault_result == KERN_INVALID_ADDRESS,
-        "unrecoverable user guard fault terminates thread");
+        "unrecoverable user guard fault terminates task");
 #ifdef AMD64_VM_NATIVE_TEST
-    amd64_console_puts("Mach user fault: synthetic guard fault / thread termination PASS (model)\r\n");
+    amd64_console_puts("Mach user fault: synthetic guard fault / task termination PASS (model)\r\n");
 #else
     require(untimeout(user_watchdog, 0), "user fault watchdog cancel");
     amd64_irq_stop();
@@ -441,9 +538,14 @@ void amd64_user_checks(void)
     thread_deallocate(user_thread);
     for (unsigned int i = 0; i < 64 && user_task->thread_count; ++i)
         thread_block(0);
-    require(!user_task->thread_count, "user probe reaper");
-    require(task_terminate(user_task) == KERN_SUCCESS, "user probe task terminate");
+    require(!user_task->thread_count && !user_task->active,
+        "unhandled exception task termination / reaper");
     task_deallocate(user_task);
+    require(thread_exc->ip_srights == 0 && task_exc->ip_srights == 0 &&
+        !thread_exc->ip_msgcount && !task_exc->ip_msgcount, "exception right cleanup");
+    ipc_port_dealloc_reply(thread_exc);
+    ipc_port_dealloc_reply(task_exc);
+    amd64_console_puts("Mach exception: unhandled task termination / right cleanup PASS\r\n");
     require(!child_root->root && !parent_page->free, "child root release / parent page retained");
     for (unsigned int i = 0; i < sizeof(child_pages) / sizeof(child_pages[0]); ++i)
         require(child_pages[i]->free, "demand / private COW page released");

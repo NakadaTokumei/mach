@@ -27,7 +27,9 @@ for off in range(symtab[4], symtab[4] + symtab[5], symtab[9]):
     assert not name or section != 0, name
     symbols[name] = value
 for name in ('_start', 'bootstrap_main', 'mach_msg_trap', 'task_create', 'task_terminate',
-             'thread_create', 'thread_set_state', 'thread_resume', 'task_get_special_port'):
+             'thread_create', 'thread_set_state', 'thread_resume', 'task_get_special_port',
+             'exception_rpc_check', 'exc_server', 'catch_exception_raise',
+             'exception_probe_start', 'exception_probe_load', 'exception_probe_break'):
     assert 0x40000000 <= symbols[name] < 0x40004000, name
 assert 'port_rpc_main' not in symbols
 text = elf[loads[0][2]:loads[0][2]+loads[0][5]]

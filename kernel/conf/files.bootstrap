@@ -29,6 +29,7 @@ kern/ipc_host.c                          standard
 kern/ipc_kobject.c                       standard
 kern/ipc_mig.c                           standard
 kern/ipc_tt.c                            standard
+kern/exception.c                         standard
 
 # IPC objects, namespaces, and queues
 ipc/ipc_init.c                           standard

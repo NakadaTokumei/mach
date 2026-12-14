@@ -134,6 +134,9 @@
 #include <mach/message.h>
 #include <mach/port.h>
 #include <mach/mig_errors.h>
+#ifdef AMD64_USER_TRAPS
+#include <stddef.h>
+#endif
 #include <ipc/port.h>
 #include <ipc/ipc_entry.h>
 #include <ipc/ipc_object.h>
@@ -153,11 +156,12 @@
 #include <mach/machine/vm_types.h>
 
 
-extern void exception();
-extern void exception_try_task();
-extern void exception_no_server();
+extern void exception(integer_t, integer_t, integer_t);
+extern void exception_try_task(integer_t, integer_t, integer_t);
+extern void exception_no_server(void);
 
-extern void exception_raise();
+extern void exception_raise(ipc_port_t, ipc_port_t, ipc_port_t,
+    integer_t, integer_t, integer_t);
 extern kern_return_t exception_parse_reply();
 extern void exception_raise_continue();
 extern void exception_raise_continue_slow();
@@ -384,6 +388,14 @@ struct mach_exception {
 	integer_t		subcode;
 };
 
+#ifdef AMD64_USER_TRAPS
+/* The generated LP64 exc server uses five short descriptors, each followed
+ * by an aligned 64-bit value. RetCode remains the original 32-bit type. */
+_Static_assert(sizeof(struct mach_exception) == 120, "exception request ABI");
+_Static_assert(offsetof(struct mach_exception, subcode) == 112, "exception subcode ABI");
+_Static_assert(sizeof(mig_reply_header_t) == 48, "exception reply ABI");
+#endif
+
 #define	INTEGER_T_SIZE_IN_BITS	(8 * sizeof(integer_t))
 #define	INTEGER_T_TYPE		MACH_MSG_TYPE_INTEGER_T
 					/* in mach/machine/vm_types.h */
@@ -510,6 +522,12 @@ exception_raise(dest_port, thread_port, task_port,
 	 *	Make sure we can queue to the destination port.
 	 */
 
+#ifdef AMD64_USER_TRAPS
+    /* Like mach_msg_trap, use the original queue/continuation path until
+     * direct-copyout and stack handoff are audited for AMD64. */
+    imq_unlock(reply_mqueue);
+    goto slow_exception_raise;
+#endif
 	if (!ip_lock_try(dest_port)) {
 		imq_unlock(reply_mqueue);
 		goto slow_exception_raise;
@@ -818,6 +836,10 @@ exception_raise(dest_port, thread_port, task_port,
 	mach_port_seqno_t reply_seqno;
 
 	exception_raise_misses++;
+#ifdef AMD64_USER_TRAPS
+    /* LP64 padding must not expose stale kernel message bytes. */
+    memset(exc, 0, sizeof *exc);
+#endif
 
 	/*
 	 *	We hold the following resources, which must be consumed:

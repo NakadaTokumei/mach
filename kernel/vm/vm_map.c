@@ -3697,8 +3697,8 @@ kern_return_t vm_map_copyin(src_map, src_addr, len, src_destroy, copy_result)
 		 */
 
 		if (src_destroy &&
-		    (src_object == VM_OBJECT_NULL || src_object->temporary) &&
-		    !src_object->use_shared_copy)
+		    (src_object == VM_OBJECT_NULL ||
+		     (src_object->temporary && !src_object->use_shared_copy)))
 		{
 		    /*
 		     * If we are destroying the source, and the object

@@ -246,6 +246,10 @@
 #include <vm/vm_map.h>
 #include <vm/vm_object.h>
 #include <vm/vm_kern.h>
+#ifdef AMD64_USER_TRAPS
+#include <kern/thread.h>
+extern kern_return_t vm_fault(vm_map_t, vm_offset_t, vm_prot_t, boolean_t, boolean_t, void (*)(void));
+#endif
 #include <ipc/port.h>
 #include <ipc/ipc_entry.h>
 #include <ipc/ipc_kmsg.h>
@@ -254,6 +258,9 @@
 #include <ipc/ipc_notify.h>
 #include <ipc/ipc_object.h>
 #include <ipc/ipc_space.h>
+#ifdef AMD64_USER_TRAPS
+extern kern_return_t mach_port_deallocate(ipc_space_t, mach_port_t);
+#endif
 #include <ipc/ipc_port.h>
 #include <ipc/ipc_right.h>
 
@@ -450,6 +457,10 @@ ipc_kmsg_clean_body(saddr, eaddr)
 
 		length = ((number * size) + 7) >> 3;
 
+		/* OOL pointers are naturally aligned even for narrow elements. */
+		if (!is_inline && sizeof(vm_offset_t) > sizeof(mach_msg_type_t))
+			saddr = ptr_align(saddr);
+
 		is_port = MACH_MSG_TYPE_PORT_ANY(name);
 
 		if (is_port) {
@@ -612,6 +623,9 @@ xxx:		type = (mach_msg_type_long_t *) eaddr;
 
 		length = ((rnumber * size) + 7) >> 3;
 
+		if (!is_inline && sizeof(vm_offset_t) > sizeof(mach_msg_type_t))
+			eaddr = ptr_align(eaddr);
+
 		is_port = MACH_MSG_TYPE_PORT_ANY(name);
 
 		if (is_port) {
@@ -697,46 +711,109 @@ ipc_kmsg_free(kmsg)
  */
 
 #ifdef AMD64_USER_TRAPS
-/* Audit the complete copied message before any right is consumed. The
- * original body walker handles the actual right translations. This profile
- * admits only short-form inline descriptors; OOL and long-form complex
- * descriptors remain disabled. LP64 port payloads are eight-byte aligned. */
+/* Aligned scalar data uses the original VM copy path. Partial scalar copies
+ * use zero-filled staging pages. Port arrays use original right dispositions. */
+#define AMD64_OOL_LIMIT (1024UL * 1024)
 static boolean_t
-amd64_inline_rights_valid(mach_msg_header_t *header, mach_msg_size_t size)
+amd64_complex_valid(mach_msg_header_t *header, mach_msg_size_t size)
 {
     vm_offset_t cursor = (vm_offset_t)(header + 1);
     vm_offset_t end = (vm_offset_t)header + size;
-    boolean_t ports = FALSE;
+    vm_size_t total = 0;
+    boolean_t complex = FALSE;
 
     while (cursor < end) {
         mach_msg_type_t *type;
-        vm_size_t bytes;
+        mach_msg_type_name_t name;
+        mach_msg_type_number_t count;
         unsigned int bits;
+        vm_size_t bytes;
         if (end - cursor < sizeof(*type)) return FALSE;
         type = (mach_msg_type_t *)cursor;
-        cursor += sizeof(*type);
-        if (!type->msgt_inline || type->msgt_longform ||
-            type->msgt_deallocate || type->msgt_unused || !type->msgt_number)
+        if (type->msgt_unused || (type->msgt_inline && type->msgt_deallocate))
             return FALSE;
-        bits = type->msgt_size;
-        if (MACH_MSG_TYPE_PORT_ANY(type->msgt_name)) {
-            if (bits != PORT_T_SIZE_IN_BITS) return FALSE;
-            if (type->msgt_name == MACH_MSG_TYPE_MOVE_RECEIVE) return FALSE;
-            ports = TRUE;
-        } else if (type->msgt_name != MACH_MSG_TYPE_INTEGER_32 &&
-                   type->msgt_name != MACH_MSG_TYPE_INTEGER_64 &&
-                   type->msgt_name != MACH_MSG_TYPE_PORT_NAME &&
-                   type->msgt_name != MACH_MSG_TYPE_BOOLEAN) {
-            return FALSE;
-        } else if (bits != 32 && bits != 64) {
-            return FALSE;
+        if (type->msgt_longform) {
+            mach_msg_type_long_t *longtype = (mach_msg_type_long_t *)cursor;
+            if (is_misaligned(cursor) || end - cursor < sizeof(*longtype) ||
+                type->msgt_name || type->msgt_size || type->msgt_number) return FALSE;
+            name = longtype->msgtl_name;
+            bits = longtype->msgtl_size;
+            count = longtype->msgtl_number;
+            cursor += sizeof(*longtype);
+        } else {
+            name = type->msgt_name;
+            bits = type->msgt_size;
+            count = type->msgt_number;
+            cursor += sizeof(*type);
         }
-        if (bits == 64) cursor = (cursor + 7) & ~7UL;
-        bytes = (((vm_size_t)type->msgt_number * bits + 7) / 8 + 3) & ~3UL;
-        if (cursor > end || bytes > end - cursor) return FALSE;
-        cursor += bytes;
+        if (!count || !bits || count > (AMD64_OOL_LIMIT * 8UL) / bits)
+            return FALSE;
+        bytes = (count * bits + 7) / 8;
+        if (type->msgt_inline) {
+            if (MACH_MSG_TYPE_PORT_ANY(name)) {
+                if (bits != PORT_T_SIZE_IN_BITS)
+                    return FALSE;
+                complex = TRUE;
+            } else if (!((name == MACH_MSG_TYPE_INTEGER_16 && bits == 16) ||
+                         (name == MACH_MSG_TYPE_INTEGER_32 && bits == 32) ||
+                         (name == MACH_MSG_TYPE_INTEGER_64 && bits == 64) ||
+                         (name == MACH_MSG_TYPE_BOOLEAN && (bits == 32 || bits == 64)) ||
+                         (name == MACH_MSG_TYPE_PORT_NAME && bits == PORT_T_SIZE_IN_BITS) ||
+                         ((name == MACH_MSG_TYPE_BYTE || name == MACH_MSG_TYPE_CHAR ||
+                           name == MACH_MSG_TYPE_STRING) && bits == 8))) {
+                return FALSE;
+            }
+            if (bits == 64) cursor = ptr_align(cursor);
+            bytes = (bytes + 3) & ~3UL;
+            if (cursor > end || bytes > end - cursor) return FALSE;
+            cursor += bytes;
+        } else {
+            vm_offset_t address;
+            if (!((name == MACH_MSG_TYPE_BYTE && bits == 8) ||
+                  (name == MACH_MSG_TYPE_INTEGER_32 && bits == 32) ||
+                  (name == MACH_MSG_TYPE_INTEGER_64 && bits == 64) ||
+                  (MACH_MSG_TYPE_PORT_ANY(name) && bits == PORT_T_SIZE_IN_BITS &&
+                   !type->msgt_deallocate && count <= 256))) return FALSE;
+            cursor = ptr_align(cursor);
+            if (cursor > end || sizeof(address) > end - cursor) return FALSE;
+            address = *(vm_offset_t *)cursor;
+            if ((type->msgt_deallocate && ((address | bytes) & (PAGE_SIZE - 1))) ||
+                address < VM_MIN_ADDRESS || address >= VM_MAX_ADDRESS ||
+                bytes > VM_MAX_ADDRESS - address || bytes > AMD64_OOL_LIMIT - total)
+                return FALSE;
+            total += bytes;
+            cursor += sizeof(address);
+            complex = TRUE;
+        }
     }
-    return ports && cursor == end;
+    return complex && cursor == end;
+}
+
+/* Preserve the byte offset without disclosing adjacent bytes. */
+static kern_return_t
+amd64_ool_partial_copy(vm_map_t map, vm_offset_t address, vm_size_t length,
+    vm_map_copy_t *copy)
+{
+    vm_offset_t staging = 0;
+    vm_offset_t offset = address & (PAGE_SIZE - 1);
+    vm_size_t span = round_page(offset + length);
+    vm_offset_t data = kalloc(length);
+    kern_return_t kr;
+    if (!data) return KERN_RESOURCE_SHORTAGE;
+    if (copyinmap(map, (char *)address, (char *)data, length)) {
+        kfree(data, length);
+        return KERN_INVALID_ADDRESS;
+    }
+    kr = vm_allocate(map, &staging, span, TRUE);
+    if (kr == KERN_SUCCESS) {
+        if (copyoutmap(map, (char *)data, (char *)(staging + offset), length))
+            kr = KERN_INVALID_ADDRESS;
+        else
+            kr = vm_map_copyin(map, staging + offset, length, TRUE, copy);
+        if (kr != KERN_SUCCESS) vm_deallocate(map, staging, span);
+    }
+    kfree(data, length);
+    return kr;
 }
 #endif
 
@@ -778,7 +855,7 @@ ipc_kmsg_get(msg, size, kmsgp)
 	/* Check the copied header, not just the earlier user preflight. */
 	if ((MACH_MSGH_BITS_OTHER(kmsg->ikm_header.msgh_bits) & ~MACH_MSGH_BITS_COMPLEX) ||
             ((kmsg->ikm_header.msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
-             !amd64_inline_rights_valid(&kmsg->ikm_header, size))) {
+             !amd64_complex_valid(&kmsg->ikm_header, size))) {
 		ikm_free(kmsg);
 		return MACH_SEND_INVALID_DATA;
 	}
@@ -1763,6 +1840,13 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 				return MACH_SEND_MSG_TOO_SMALL;
 			}
 
+#ifdef AMD64_USER_TRAPS
+            /* Enabled kernel MIG interfaces have no OOL inputs yet. */
+            if (ip_kotype((ipc_port_t)dest) != IKOT_NONE) {
+                ipc_kmsg_clean_partial(kmsg, taddr, FALSE, 0);
+                return MACH_SEND_INVALID_TYPE;
+            }
+#endif
 			/* grab the out-of-line data */
 
 			addr = * (vm_offset_t *) saddr;
@@ -1785,7 +1869,13 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 			} else {
 				vm_map_copy_t copy;
 
-		      		if (use_page_lists) {
+
+#ifdef AMD64_USER_TRAPS
+                if ((addr | length) & (PAGE_SIZE - 1))
+                    kr = amd64_ool_partial_copy(map, addr, length, &copy);
+                else
+#endif
+                if (use_page_lists) {
 					kr = vm_map_copyin_page_list(map,
 				        	addr, length, dealloc,
 						steal_pages, &copy, FALSE);
@@ -2693,10 +2783,25 @@ ipc_kmsg_copyout_body(saddr, eaddr, space, map)
 				/* first allocate memory in the map */
 
 				kr = vm_allocate(map, &addr, length, TRUE);
-				if (kr != KERN_SUCCESS) {
-					ipc_kmsg_clean_body(taddr, saddr);
-					goto vm_copyout_failure;
-				}
+#ifdef AMD64_USER_TRAPS
+                if (kr == KERN_SUCCESS) {
+                    /* Fault in destination pages before consuming port rights. */
+                    if (map != current_map())
+                        kr = KERN_INVALID_ARGUMENT;
+                    else {
+                        vm_offset_t page;
+                        for (page = addr; page < addr + length; page += PAGE_SIZE) {
+                            kr = vm_fault(map, page, VM_PROT_WRITE, FALSE, FALSE, 0);
+                            if (kr != KERN_SUCCESS) break;
+                        }
+                    }
+                    if (kr != KERN_SUCCESS) vm_deallocate(map, addr, length);
+                }
+#endif
+                if (kr != KERN_SUCCESS) {
+                    ipc_kmsg_clean_body(taddr, saddr + sizeof(vm_offset_t));
+                    goto vm_copyout_failure;
+                }
 			}
 
 			objects = (mach_port_t *)
@@ -2734,9 +2839,28 @@ ipc_kmsg_copyout_body(saddr, eaddr, space, map)
 			} else if (is_port) {
 				/* copyout to memory allocated above */
 
-				(void) copyoutmap(map, (char *) data,
-						  (char *) addr, length);
-				kfree(data, length);
+#ifdef AMD64_USER_TRAPS
+                if (copyoutmap(map, (char *)data, (char *)addr, length)) {
+                    /* Release the right that was actually installed, not
+                     * an unrelated send reference on a receive name. */
+                    mach_port_t *names = (mach_port_t *)data;
+                    mach_msg_type_number_t i;
+                    for (i = 0; i < number; ++i)
+                        if (MACH_PORT_VALID(names[i])) {
+                            if (name == MACH_MSG_TYPE_PORT_RECEIVE)
+                                mach_port_mod_refs(space, names[i], MACH_PORT_RIGHT_RECEIVE, -1);
+                            else
+                                mach_port_deallocate(space, names[i]);
+                        }
+                    kfree(data, length);
+                    vm_deallocate(map, addr, length);
+                    kr = KERN_INVALID_ADDRESS;
+                    goto vm_copyout_failure;
+                }
+#else
+                (void) copyoutmap(map, (char *)data, (char *)addr, length);
+#endif
+                kfree(data, length);
 			} else {
 				vm_map_copy_t copy = (vm_map_copy_t) data;
 

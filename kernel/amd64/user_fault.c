@@ -1,5 +1,4 @@
-/* User page faults use the original Mach VM resolver. No privileged
- * fault recovery, exception RPC or external pager protocol is added here. */
+/* User page faults use the original Mach VM resolver before exception delivery. */
 #include <machine/user.h>
 #include <machine/cpu.h>
 #include <machine/console.h>
@@ -10,6 +9,7 @@
 #include <vm/vm_map.h>
 #include <vm/vm_kern.h>
 #include <mach/vm_param.h>
+#include <mach/exception.h>
 
 extern kern_return_t vm_fault(vm_map_t, vm_offset_t, vm_prot_t,
     boolean_t, boolean_t, void (*)(void));
@@ -83,18 +83,9 @@ int amd64_user_page_fault(struct amd64_trap_frame *frame, vm_offset_t address)
         return 1;
     }
 
-    /* Bring-up policy: stop the faulting thread, not the entire kernel.
-     * Other threads in the same task are not implicitly terminated.
-     * An exception-port RPC policy can replace this in a later phase. */
+    /* Preserve the diagnostic fault record; the original exception path
+     * selects the thread port, then the task port, then terminates the task. */
     self->pcb->user_fault_address = address;
     self->pcb->user_fault_result = result;
-    amd64_console_puts("Mach user fault: terminate thread address=");
-    amd64_console_hex(address);
-    amd64_console_puts(" result=");
-    amd64_console_hex(result);
-    amd64_console_puts("\r\n");
-    (void)spl0();
-    (void)thread_terminate(self);
-    thread_halt_self();
-    amd64_vm_boot_fail("faulted user thread returned");
+    amd64_user_exception(frame, EXC_BAD_ACCESS, result, (integer_t)address);
 }

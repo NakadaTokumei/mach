@@ -9,7 +9,7 @@ USER_RPC_CFLAGS := $(TARGET_FLAGS) $(TARGET_CFLAGS) -ffunction-sections -fdata-s
 ifeq ($(BUILD_MODE),native)
 USER_RPC_CFLAGS += -DAMD64_RPC_NATIVE
 endif
-USER_RPC_OBJS := $(addprefix $(USER_RPC_DIR)/,mach_msg.o mig_support.o mach_port_user.o mach_user.o mach_traps.o memory.o)
+USER_RPC_OBJS := $(addprefix $(USER_RPC_DIR)/,mach_msg.o mig_support.o mach_port_user.o mach_user.o mach_traps.o memory.o exc_user.o exc_server.o)
 USER_RPC_RULES := $(ROOT)/user/libmach/amd64/build.gnu.mk $(ROOT)/Makeconf.gnu
 USER_MIG_SUBSET := $(ROOT)/user/libmach/amd64/mig_subset.py
 $(USER_RPC_DIR)/%.defs: $(KERNEL)/mach/%.defs $(USER_MIG_SUBSET)
@@ -24,6 +24,15 @@ $(USER_RPC_GEN)/mach/mach_interface.h $(USER_RPC_DIR)/mach_user.c &: $(USER_RPC_
 $(MIG_GEN)/mach/mach_boot_server.c: $(USER_RPC_DIR)/mach.defs $(MIG_DEFS) $(HOST_BIN)/mig $(HOST_BIN)/migcom $(CONFIG_MANIFEST) | $(TARGET_INC)/mach/machine
 	mkdir -p $(@D)
 	cd $(MIG_GEN) && $(MIG_DRIVER) -DKERNEL_SERVER -header /dev/null -user /dev/null -server $@ $<
+# Original exception interface: the kernel synthesizes the original request;
+# userspace gets both the standard client and the generated server dispatcher.
+$(USER_RPC_GEN)/mach/exc.h $(USER_RPC_DIR)/exc_user.c $(USER_RPC_DIR)/exc_server.c &: $(KERNEL)/mach/exc.defs $(MIG_DEFS) $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_INC)/mach/machine
+	mkdir -p $(USER_RPC_GEN)/mach
+	cd $(USER_RPC_DIR) && $(HOST_BIN)/mig -cc '$(TARGET_CC) -E -x c --target=$(TARGET_TRIPLE)' -I$(TARGET_INC) -I$(KERNEL) -header $(USER_RPC_GEN)/mach/exc.h -user $(USER_RPC_DIR)/exc_user.c -server $(USER_RPC_DIR)/exc_server.c $<
+$(USER_RPC_DIR)/exc_user.o: $(USER_RPC_DIR)/exc_user.c $(USER_RPC_GEN)/mach/exc.h $(USER_RPC_RULES)
+	$(TARGET_CC) $(USER_RPC_CFLAGS) $(TARGET_LEGACY_CFLAGS) -MMD -MP -c $< -o $@
+$(USER_RPC_DIR)/exc_server.o: $(USER_RPC_DIR)/exc_server.c $(USER_RPC_GEN)/mach/exc.h $(USER_RPC_RULES)
+	$(TARGET_CC) $(USER_RPC_CFLAGS) $(TARGET_LEGACY_CFLAGS) -MMD -MP -c $< -o $@
 $(USER_RPC_DIR)/mach_msg.o: $(USER_RPC_LIB)/mach_msg.c $(USER_RPC_RULES)
 	mkdir -p $(@D)
 	$(TARGET_CC) $(USER_RPC_CFLAGS) $(TARGET_LEGACY_CFLAGS) -MMD -MP -c $< -o $@
@@ -71,8 +80,13 @@ $(USER_RPC_DIR)/bootstrap_start.o: $(USER_RPC_TEST)/bootstrap_start.S $(USER_RPC
 	$(TARGET_CC) $(USER_RPC_CFLAGS) -c $< -o $@
 $(USER_RPC_DIR)/bootstrap_service.o: $(USER_RPC_TEST)/bootstrap_service.c $(USER_RPC_GEN)/mach/mach_port.h $(USER_RPC_GEN)/mach/mach_interface.h $(USER_RPC_RULES)
 	$(TARGET_CC) $(USER_RPC_CFLAGS) -std=gnu11 -Wall -Wextra -Werror -MMD -MP -c $< -o $@
-$(USER_RPC_DIR)/bootstrap.elf: $(USER_RPC_DIR)/bootstrap_start.o $(USER_RPC_DIR)/bootstrap_service.o $(USER_RPC_DIR)/libmach.a $(USER_RPC_TEST)/port_rpc.ld
+$(USER_RPC_DIR)/exception_rpc.o: $(USER_RPC_TEST)/exception_rpc.c $(USER_RPC_GEN)/mach/mach_port.h $(USER_RPC_GEN)/mach/mach_interface.h $(USER_RPC_GEN)/mach/exc.h $(USER_RPC_RULES)
+	$(TARGET_CC) $(USER_RPC_CFLAGS) -std=gnu11 -Wall -Wextra -Werror -MMD -MP -c $< -o $@
+$(USER_RPC_DIR)/exception_probe.o: $(USER_RPC_TEST)/exception_probe.S $(USER_RPC_RULES)
+	mkdir -p $(@D)
+	$(TARGET_CC) $(USER_RPC_CFLAGS) -c $< -o $@
+$(USER_RPC_DIR)/bootstrap.elf: $(USER_RPC_DIR)/bootstrap_start.o $(USER_RPC_DIR)/bootstrap_service.o $(USER_RPC_DIR)/exception_rpc.o $(USER_RPC_DIR)/exception_probe.o $(USER_RPC_DIR)/libmach.a $(USER_RPC_TEST)/port_rpc.ld
 	$(TARGET_LD) -m elf_x86_64 -nostdlib --gc-sections --build-id=none -T $(USER_RPC_TEST)/port_rpc.ld $(filter %.o %.a,$^) -o $@
--include $(USER_RPC_DIR)/bootstrap_service.d
+-include $(USER_RPC_DIR)/bootstrap_service.d $(USER_RPC_DIR)/exception_rpc.d
 .PHONY: user-bootstrap
 user-bootstrap: $(USER_RPC_DIR)/bootstrap.elf

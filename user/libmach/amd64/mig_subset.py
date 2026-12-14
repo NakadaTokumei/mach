@@ -12,9 +12,11 @@ profiles = {
     'mach': {'task_info', 'thread_info', 'vm_allocate', 'vm_deallocate', 'vm_protect',
              'task_create', 'task_terminate', 'task_get_special_port',
              'task_set_special_port', 'thread_create', 'thread_terminate',
-             'thread_get_state', 'thread_set_state', 'thread_resume'},
+             'thread_get_state', 'thread_set_state', 'thread_resume',
+             'thread_get_special_port', 'thread_set_special_port'},
     'mach_port': {'mach_port_type', 'mach_port_allocate', 'mach_port_destroy',
-                  'mach_port_deallocate', 'mach_port_get_refs', 'mach_port_mod_refs'},
+                  'mach_port_deallocate', 'mach_port_get_refs', 'mach_port_mod_refs',
+                  'mach_port_request_notification'},
 }
 source, output = map(Path, sys.argv[1:3])
 allowed = profiles[source.stem]

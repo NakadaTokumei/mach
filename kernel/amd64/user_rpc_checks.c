@@ -215,6 +215,11 @@ void amd64_user_rpc_checks(void)
     amd64_console_puts("Mach user RPC: CPL3 original libmach / generated MIG C client PASS\r\n");
 #endif
     amd64_console_puts("Mach bootstrap: special port inheritance / inline rights / task-thread MIG PASS\r\n");
+    amd64_console_puts("Mach exception: task/thread special port set / replace / clear / urefs PASS\r\n");
+    amd64_console_puts("Mach IPC: C libmach partial OOL / send-right array PASS\r\n");
+    amd64_console_puts("Mach IPC: long inline / timeout pseudo-copyout / large receive / invalid buffer cleanup PASS\r\n");
+    amd64_console_puts("Mach IPC: OOL make/move send / send-once / receive dispositions PASS\r\n");
+    amd64_console_puts("Mach IPC: original MIG no-senders / dead-name notification PASS\r\n");
     amd64_console_puts("Mach ELF: initialized data / BSS zero-fill PASS\r\n");
     amd64_console_puts("Mach user RPC: combined send/receive / port lifecycle / reply cache PASS\r\n");
     amd64_console_puts("Mach user RPC: task/thread info / VM allocate-protect-deallocate / demand IPC copy PASS\r\n");

@@ -5,7 +5,9 @@
 #include <mach/mach_interface.h>
 #include <mach/mig_errors.h>
 #include <mach/task_special_ports.h>
+#include <mach/thread_special_ports.h>
 #include <mach/thread_status.h>
+#include <mach/notify.h>
 
 static int unsupported_rpc(mach_port_t task, mach_port_t reply, mach_msg_id_t id)
 {
@@ -18,6 +20,255 @@ static int unsupported_rpc(mach_port_t task, mach_port_t reply, mach_msg_id_t id
     return mach_msg(&msg.Head, MACH_SEND_MSG | MACH_RCV_MSG, sizeof(msg.Head),
         sizeof(msg), reply, 0, MACH_PORT_NULL) == MACH_MSG_SUCCESS &&
         msg.Head.msgh_id == id + 100 && msg.RetCode == MIG_BAD_ID;
+}
+
+/* A public libmach client sends a page by reference, rather than embedding
+ * it in the message. Direct user COW access is checked on hardware only. */
+static int ool_client_check(mach_port_t task)
+{
+    const vm_size_t page = 4096;
+    vm_address_t source = 0x40006000;
+    mach_port_t channel = mach_reply_port();
+    if (vm_allocate(task, &source, page, FALSE)) return 71;
+    mach_msg_header_t seed = {0};
+    seed.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    seed.msgh_remote_port = channel;
+    seed.msgh_id = 7104;
+    if (mach_msg(&seed, MACH_SEND_MSG, sizeof(seed), 0, 0, 0, 0) ||
+        mach_msg((mach_msg_header_t *)source, MACH_RCV_MSG, 0, sizeof(seed), channel, 0, 0)) return 72;
+    struct {
+        mach_msg_header_t head;
+        mach_msg_type_long_t type;
+        vm_address_t address;
+    } m = {0};
+    m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    m.head.msgh_remote_port = channel;
+    m.head.msgh_id = 7105;
+    m.type.msgtl_header.msgt_longform = 1;
+    m.type.msgtl_name = MACH_MSG_TYPE_BYTE;
+    m.type.msgtl_size = 8;
+    m.type.msgtl_number = page;
+    m.address = source;
+    if (mach_msg(&m.head, MACH_SEND_MSG, sizeof(m), 0, 0, 0, 0)) return 73;
+#ifndef AMD64_RPC_NATIVE
+    ((volatile mach_msg_header_t *)source)->msgh_id = 7106;
+#endif
+    if (mach_msg(&m.head, MACH_RCV_MSG, 0, sizeof(m), channel, 0, 0) ||
+        m.head.msgh_id != 7105 || !m.type.msgtl_header.msgt_deallocate ||
+        m.type.msgtl_number != page || m.address == source) return 74;
+#ifndef AMD64_RPC_NATIVE
+    if (((volatile mach_msg_header_t *)m.address)->msgh_id != 7104 ||
+        ((volatile mach_msg_header_t *)source)->msgh_id != 7106) return 75;
+#endif
+    if (vm_deallocate(task, m.address, page) || vm_deallocate(task, source, page) ||
+        mach_port_destroy(task, channel)) return 76;
+    return 0;
+}
+
+/* Public C ABI coverage for the new OOL paths. Unlike the aligned COW
+ * test these mappings may be read directly in the native bridge too. */
+static int ool_extended_check(mach_port_t task, mach_port_t bootstrap)
+{
+    mach_port_t channel = mach_reply_port();
+    unsigned char sample[] = {0xa5, 0x11, 0x22, 0x5a};
+    struct { mach_msg_header_t head; mach_msg_type_t type; vm_address_t address; } msg = {0};
+    msg.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    msg.head.msgh_remote_port = channel;
+    msg.head.msgh_id = 7112;
+    msg.type = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_BYTE, .msgt_size = 8,
+        .msgt_number = 2 };
+    msg.address = (vm_address_t)&sample[1];
+    if (mach_msg(&msg.head, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0) ||
+        mach_msg(&msg.head, MACH_RCV_MSG, 0, sizeof(msg), channel, 0, 0) ||
+        msg.head.msgh_id != 7112 || !msg.type.msgt_deallocate) return 91;
+    /* Native model lacks host fault recovery; direct demand access is
+     * exercised only by the hardware build. */
+#ifndef AMD64_RPC_NATIVE
+    volatile unsigned char *received = (void *)msg.address;
+    if (received[0] != 0x11 || received[1] != 0x22) return 92;
+#endif
+    if (vm_deallocate(task, msg.address, 2)) return 93;
+    mach_port_t names[2] = {bootstrap, bootstrap};
+    msg.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    msg.head.msgh_remote_port = channel;
+    msg.head.msgh_local_port = 0;
+    msg.head.msgh_id = 7113;
+    msg.type = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_COPY_SEND,
+        .msgt_size = 64, .msgt_number = 2 };
+    msg.address = (vm_address_t)names;
+    if (mach_msg(&msg.head, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0) ||
+        mach_msg(&msg.head, MACH_RCV_MSG, 0, sizeof(msg), channel, 0, 0) ||
+        msg.head.msgh_id != 7113 || msg.type.msgt_name != MACH_MSG_TYPE_PORT_SEND ||
+        !msg.type.msgt_deallocate) return 94;
+    /* OOL port copyout populates the receiving page before returning. */
+    volatile mach_port_t *ports = (void *)msg.address;
+    if (ports[0] != bootstrap || ports[1] != bootstrap) return 95;
+    if (mach_port_deallocate(task, ports[0]) || mach_port_deallocate(task, ports[1]) ||
+        vm_deallocate(task, msg.address, sizeof(names)) || mach_port_destroy(task, channel)) return 96;
+    return 0;
+}
+
+/* Exercise original long-form layout and pseudo-receive after a full queue.
+ * A too-small MACH_RCV_LARGE buffer must leave the message queued. */
+static int ipc_failure_check(mach_port_t task)
+{
+    mach_port_t channel = mach_reply_port(), watched = mach_reply_port();
+    struct {
+        mach_msg_header_t head;
+        mach_msg_type_long_t right_type;
+        mach_port_t right;
+        mach_msg_type_long_t bytes_type;
+        unsigned char bytes[8];
+    } m = {0};
+    m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    m.head.msgh_remote_port = channel;
+    m.head.msgh_id = 7120;
+    m.right_type.msgtl_header.msgt_longform = 1;
+    m.right_type.msgtl_header.msgt_inline = 1;
+    m.right_type.msgtl_name = MACH_MSG_TYPE_MAKE_SEND;
+    m.right_type.msgtl_size = 64;
+    m.right_type.msgtl_number = 1;
+    m.right = watched;
+    m.bytes_type.msgtl_header.msgt_longform = 1;
+    m.bytes_type.msgtl_header.msgt_inline = 1;
+    m.bytes_type.msgtl_name = MACH_MSG_TYPE_BYTE;
+    m.bytes_type.msgtl_size = 8;
+    m.bytes_type.msgtl_number = sizeof(m.bytes);
+    m.bytes[0] = 0x37;
+    m.bytes[7] = 0x71;
+    mach_msg_header_t seed = {0};
+    for (unsigned int i = 0; i < MACH_PORT_QLIMIT_DEFAULT; ++i) {
+        seed.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+        seed.msgh_remote_port = channel;
+        seed.msgh_id = 7121;
+        if (mach_msg(&seed, MACH_SEND_MSG, sizeof(seed), 0, 0, 0, 0)) return 101;
+    }
+    if (mach_msg(&m.head, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(m), 0, 0, 0, 0)
+            != MACH_SEND_TIMED_OUT || m.right != watched ||
+        m.right_type.msgtl_name != MACH_MSG_TYPE_PORT_SEND ||
+        MACH_MSGH_BITS_REMOTE(m.head.msgh_bits) != MACH_MSG_TYPE_PORT_SEND) return 102;
+    mach_port_urefs_t refs = 0;
+    if (mach_port_get_refs(task, watched, MACH_PORT_RIGHT_SEND, &refs) || refs != 1) return 103;
+    if (mach_msg((mach_msg_header_t *)0x100000UL, MACH_RCV_MSG | MACH_RCV_TIMEOUT,
+        0, sizeof(seed), channel, 0, 0) != MACH_RCV_INVALID_DATA) return 104;
+    if (mach_msg(&seed, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(seed), channel, 0, 0) ||
+        seed.msgh_id != 7121) return 105;
+    /* Resend the pseudo-received message with its returned MOVE_SEND rights. */
+    if (mach_msg(&m.head, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(m), 0, 0, 0, 0)) return 106;
+    for (unsigned int i = 1; i < MACH_PORT_QLIMIT_DEFAULT; ++i)
+        if (mach_msg(&seed, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(seed), channel, 0, 0) ||
+            seed.msgh_id != 7121) return 107;
+    if (mach_msg(&seed, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_LARGE, 0,
+        sizeof(seed), channel, 0, 0) != MACH_RCV_TOO_LARGE || seed.msgh_size != sizeof(m)) return 108;
+    if (mach_msg(&m.head, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(m), channel, 0, 0) ||
+        m.head.msgh_id != 7120 || m.right != watched || m.bytes[0] != 0x37 || m.bytes[7] != 0x71 ||
+        m.right_type.msgtl_name != MACH_MSG_TYPE_PORT_SEND) return 109;
+    if (mach_port_deallocate(task, m.right)) return 110;
+    /* Header fits, but body crosses into the unmapped guard page. The
+     * dequeued message must be destroyed before any right is published. */
+    vm_address_t page = 0x40006000UL;
+    if (vm_allocate(task, &page, 4096, FALSE)) return 127;
+    m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    m.head.msgh_remote_port = channel;
+    m.head.msgh_local_port = 0;
+    m.right_type.msgtl_name = MACH_MSG_TYPE_MAKE_SEND;
+    m.right = watched;
+    if (mach_msg(&m.head, MACH_SEND_MSG, sizeof(m), 0, 0, 0, 0) ||
+        mach_msg((mach_msg_header_t *)(page + 4096 - sizeof(seed)), MACH_RCV_MSG | MACH_RCV_TIMEOUT,
+            0, sizeof(m), channel, 0, 0) != MACH_RCV_INVALID_DATA ||
+        mach_port_get_refs(task, watched, MACH_PORT_RIGHT_SEND, &refs) || refs != 0) return 128;
+    if (mach_msg(&seed, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(seed), channel, 0, 0)
+        != MACH_RCV_TIMED_OUT) return 129;
+    /* A read-only send buffer is valid for copyin, but cannot accept a
+     * pseudo-receive. Destroy the failed in-transit rights instead. */
+    for (unsigned int i = 0; i < sizeof(m); ++i)
+        ((volatile unsigned char *)page)[i] = ((unsigned char *)&m)[i];
+    if (vm_protect(task, page, 4096, FALSE, VM_PROT_READ)) return 130;
+    for (unsigned int i = 0; i < MACH_PORT_QLIMIT_DEFAULT; ++i) {
+        seed.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+        seed.msgh_remote_port = channel;
+        seed.msgh_local_port = MACH_PORT_NULL;
+        if (mach_msg(&seed, MACH_SEND_MSG, sizeof(seed), 0, 0, 0, 0)) return 131;
+    }
+    if (mach_msg((mach_msg_header_t *)page, MACH_SEND_MSG | MACH_SEND_TIMEOUT,
+        sizeof(m), 0, 0, 0, 0) != (MACH_SEND_TIMED_OUT | MACH_MSG_VM_SPACE) ||
+        mach_port_get_refs(task, watched, MACH_PORT_RIGHT_SEND, &refs) || refs != 0) return 132;
+    if (vm_deallocate(task, page, 4096) || mach_port_destroy(task, watched) ||
+        mach_port_destroy(task, channel)) return 133;
+    return 0;
+}
+
+/* OOL arrays use the same right-disposition engine as inline descriptors. */
+static int ool_disposition_check(mach_port_t task)
+{
+    mach_port_t channel = mach_reply_port(), watched = mach_reply_port();
+    mach_port_t right = watched;
+    const mach_msg_type_name_t dispositions[] = { MACH_MSG_TYPE_MAKE_SEND,
+        MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE,
+        MACH_MSG_TYPE_MOVE_SEND_ONCE, MACH_MSG_TYPE_MOVE_RECEIVE };
+    const mach_port_type_t expected[] = { MACH_PORT_TYPE_SEND, MACH_PORT_TYPE_SEND,
+        MACH_PORT_TYPE_SEND_ONCE, MACH_PORT_TYPE_SEND_ONCE, MACH_PORT_TYPE_RECEIVE };
+    for (unsigned int i = 0; i < sizeof(dispositions)/sizeof(dispositions[0]); ++i) {
+        struct { mach_msg_header_t head; mach_msg_type_t type; vm_address_t address; } m = {0};
+        if (i == 2 || i == 4) right = watched;
+        m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+        m.head.msgh_remote_port = channel;
+        m.head.msgh_id = 7122;
+        m.type = (mach_msg_type_t){ .msgt_name = dispositions[i], .msgt_size = 64, .msgt_number = 1 };
+        m.address = (vm_address_t)&right;
+        if (mach_msg(&m.head, MACH_SEND_MSG, sizeof(m), 0, 0, 0, 0) ||
+            mach_msg(&m.head, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(m), channel, 0, 0)) return 111 + i;
+        right = *(volatile mach_port_t *)m.address;
+        mach_port_type_t type = 0;
+        if (mach_port_type(task, right, &type) || !(type & expected[i]) ||
+            vm_deallocate(task, m.address, sizeof(right))) return 116 + i;
+        if (i == 1 || i == 3) {
+            if (mach_port_deallocate(task, right)) return 121 + i;
+        }
+    }
+    if (mach_port_destroy(task, right) || mach_port_destroy(task, channel)) return 126;
+    return 0;
+}
+
+/* Original MIG notification request; the no-senders event is immediate
+ * for a newly allocated receive right with sync=0. */
+static int notification_check(mach_port_t task)
+{
+    mach_port_t watched = mach_reply_port(), notify = mach_reply_port();
+    mach_port_t previous = MACH_PORT_DEAD;
+    mach_no_senders_notification_t event = {0};
+    if (mach_port_request_notification(task, watched, MACH_NOTIFY_NO_SENDERS, 0,
+        notify, MACH_MSG_TYPE_MAKE_SEND_ONCE, &previous) || previous != MACH_PORT_NULL)
+        return 81;
+    if (mach_msg(&event.not_header, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0,
+        sizeof(event), notify, 0, MACH_PORT_NULL) ||
+        event.not_header.msgh_id != MACH_NOTIFY_NO_SENDERS || event.not_count != 0)
+        return 82;
+    /* Make a send right in the same namespace, request dead-name delivery,
+     * then drop only the receive right. */
+    struct { mach_msg_header_t head; mach_msg_type_t type; mach_port_t right; } msg = {0};
+    msg.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+    msg.head.msgh_remote_port = watched;
+    msg.type = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_MAKE_SEND,
+        .msgt_size = 64, .msgt_number = 1, .msgt_inline = 1 };
+    msg.right = watched;
+    if (mach_msg(&msg.head, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0) ||
+        mach_msg(&msg.head, MACH_RCV_MSG, 0, sizeof(msg), watched, 0, 0) ||
+        msg.right != watched) return 83;
+    if (mach_port_request_notification(task, watched, MACH_NOTIFY_DEAD_NAME, 0,
+        notify, MACH_MSG_TYPE_MAKE_SEND_ONCE, &previous) || previous != MACH_PORT_NULL)
+        return 84;
+    if (mach_port_mod_refs(task, watched, MACH_PORT_RIGHT_RECEIVE, -1)) return 85;
+    mach_dead_name_notification_t dead = {0};
+    if (mach_msg(&dead.not_header, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0,
+        sizeof(dead), notify, 0, MACH_PORT_NULL) ||
+        dead.not_header.msgh_id != MACH_NOTIFY_DEAD_NAME || dead.not_port != watched)
+        return 86;
+    mach_port_urefs_t refs = 0;
+    if (mach_port_get_refs(task, watched, MACH_PORT_RIGHT_DEAD_NAME, &refs) || refs != 2 ||
+        mach_port_mod_refs(task, watched, MACH_PORT_RIGHT_DEAD_NAME, -2) ||
+        mach_port_destroy(task, notify)) return 87;
+    return 0;
 }
 
 /* Verify real p_memsz > p_filesz BSS, independently of MIG cache init. */
@@ -106,10 +357,40 @@ int port_rpc_main(void)
     count = AMD64_THREAD_STATE_COUNT;
     if (thread_get_state(child_thread, AMD64_THREAD_STATE, (thread_state_t)&readback, &count) ||
         count != AMD64_THREAD_STATE_COUNT || readback.rip != state.rip || readback.rsp != state.rsp) return 38;
+    /* Phase 7.2 preflight: exercise the original task exception special
+     * port RPC before wiring the AMD64 exception delivery path. The child
+     * is disposable; do not change the parent exception port. */
+    {
+        mach_port_t selected = MACH_PORT_NULL;
+        mach_port_urefs_t before = 0, after = 0;
+        if (mach_port_get_refs(task, bootstrap, MACH_PORT_RIGHT_SEND, &before)) return 140;
+        if (task_set_special_port(child, TASK_EXCEPTION_PORT, bootstrap)) return 141;
+        if (task_get_special_port(child, TASK_EXCEPTION_PORT, &selected) ||
+            selected != bootstrap) return 142;
+        if (mach_port_deallocate(task, selected)) return 143;
+        if (task_set_special_port(child, TASK_EXCEPTION_PORT, task)) return 144;
+        if (task_get_special_port(child, TASK_EXCEPTION_PORT, &selected) ||
+            selected != task) return 145;
+        if (mach_port_deallocate(task, selected)) return 146;
+        if (task_set_special_port(child, TASK_EXCEPTION_PORT, MACH_PORT_NULL)) return 147;
+        if (task_get_special_port(child, TASK_EXCEPTION_PORT, &selected) ||
+            selected != MACH_PORT_NULL) return 148;
+        if (thread_set_special_port(child_thread, THREAD_EXCEPTION_PORT, bootstrap) ||
+            thread_get_special_port(child_thread, THREAD_EXCEPTION_PORT, &selected) ||
+            selected != bootstrap || mach_port_deallocate(task, selected)) return 150;
+        if (thread_set_special_port(child_thread, THREAD_EXCEPTION_PORT, task) ||
+            thread_get_special_port(child_thread, THREAD_EXCEPTION_PORT, &selected) ||
+            selected != task || mach_port_deallocate(task, selected)) return 151;
+        if (thread_set_special_port(child_thread, THREAD_EXCEPTION_PORT, MACH_PORT_NULL) ||
+            thread_get_special_port(child_thread, THREAD_EXCEPTION_PORT, &selected) ||
+            selected != MACH_PORT_NULL) return 152;
+        if (mach_port_get_refs(task, bootstrap, MACH_PORT_RIGHT_SEND, &after) ||
+            after != before) return 149;
+    }
     if (thread_terminate(child_thread) || task_terminate(child)) return 39;
     if (mach_port_deallocate(task, child_thread) || mach_port_deallocate(task, child)) return 40;
     /* Real descriptor translation through the original IPC queue. Reject
-     * malformed or out-of-line bodies before consuming header/body rights. */
+     * malformed or out-of-line port arrays before consuming header/body rights. */
     struct { mach_msg_header_t head; mach_msg_type_t type; mach_port_t right; } cm = {0};
     mach_port_t channel = mach_reply_port();
     cm.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
@@ -117,15 +398,17 @@ int port_rpc_main(void)
     cm.head.msgh_id = 6800;
     cm.type = (mach_msg_type_t){ .msgt_name = MACH_MSG_TYPE_COPY_SEND, .msgt_size = 64,
         .msgt_number = 1, .msgt_inline = 0 };
-    cm.right = bootstrap;
+    cm.right = 1;
     if (mach_msg(&cm.head, MACH_SEND_MSG, sizeof(cm), 0, 0, 0, 0) != MACH_SEND_INVALID_DATA) return 41;
     cm.type.msgt_inline = 1;
     cm.type.msgt_number = 2;
     if (mach_msg(&cm.head, MACH_SEND_MSG, sizeof(cm), 0, 0, 0, 0) != MACH_SEND_INVALID_DATA) return 42;
     cm.type.msgt_number = 1;
     cm.type.msgt_name = MACH_MSG_TYPE_MOVE_RECEIVE;
-    if (mach_msg(&cm.head, MACH_SEND_MSG, sizeof(cm), 0, 0, 0, 0) != MACH_SEND_INVALID_DATA) return 43;
+    cm.right = task; /* task self has no receive right */
+    if (mach_msg(&cm.head, MACH_SEND_MSG, sizeof(cm), 0, 0, 0, 0) != MACH_SEND_INVALID_RIGHT) return 43;
     cm.type.msgt_name = MACH_MSG_TYPE_COPY_SEND;
+    cm.right = bootstrap;
     cm.head.msgh_bits |= MACH_MSGH_BITS_COMPLEX_DATA;
     if (mach_msg(&cm.head, MACH_SEND_MSG, sizeof(cm), 0, 0, 0, 0) != MACH_SEND_INVALID_DATA) return 46;
     cm.head.msgh_bits &= ~MACH_MSGH_BITS_COMPLEX_DATA;
@@ -134,6 +417,16 @@ int port_rpc_main(void)
         cm.head.msgh_id != 6800 || cm.right != bootstrap ||
         cm.type.msgt_name != MACH_MSG_TYPE_PORT_SEND ||
         mach_port_deallocate(task, cm.right) || mach_port_destroy(task, channel)) return 44;
+    int ool_result = ool_client_check(task);
+    if (ool_result) return ool_result;
+    int extended_result = ool_extended_check(task, bootstrap);
+    if (extended_result) return extended_result;
+    int failure_result = ipc_failure_check(task);
+    if (failure_result) return failure_result;
+    int disposition_result = ool_disposition_check(task);
+    if (disposition_result) return disposition_result;
+    int notification_result = notification_check(task);
+    if (notification_result) return notification_result;
     if (mach_port_deallocate(task, thread)) return 22;
     mig_dealloc_reply_port(mig_get_reply_port());
     return 0;

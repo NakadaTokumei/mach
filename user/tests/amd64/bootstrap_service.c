@@ -9,6 +9,7 @@
 #include <mach/thread_status.h>
 
 extern void _start(void);
+extern unsigned int exception_rpc_check(mach_port_t receive);
 
 struct right_message {
     mach_msg_header_t head;
@@ -103,6 +104,8 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
         5000, MACH_PORT_NULL) || msg.head.msgh_id != 6712) fail(report, 8);
     if (task_terminate(child) || mach_port_deallocate(task, thread) ||
         mach_port_deallocate(task, child)) fail(report, 9);
+    unsigned int exception_step = exception_rpc_check(receive);
+    if (exception_step) fail(report, 100 + exception_step);
     if (send_header(report, 6700, MACH_MSG_TYPE_COPY_SEND)) park();
     /* A minimal persistent ping service. No diagnostic completion gate. */
     for (;;) {

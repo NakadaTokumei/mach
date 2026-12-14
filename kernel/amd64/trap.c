@@ -46,8 +46,8 @@ void amd64_trap_set_handler(unsigned int vector, amd64_trap_handler handler)
         handlers[vector] = handler;
 }
 
-/* Explicitly expose only the reserved bring-up gate, and only while its
- * test handler is installed. All architectural exception gates stay DPL0. */
+/* Expose the reserved bring-up gate only while its test handler is
+ * installed. INT3 and the Mach trap gate are configured separately. */
 void amd64_trap_user_probe_gate(int enabled)
 {
     amd64_idt_gate_init(&idt[AMD64_USER_PROBE_VECTOR],
@@ -57,6 +57,10 @@ void amd64_trap_user_probe_gate(int enabled)
 #ifdef AMD64_USER_TRAPS
 void amd64_trap_mach_gate(void)
 {
+    /* INT3 is the architectural user breakpoint; other exception gates
+     * retain DPL0. Hardware faults are independent of gate DPL. */
+    amd64_idt_gate_init(&idt[AMD64_TRAP_BP],
+        amd64_vector_table[AMD64_TRAP_BP], 0, 3);
     amd64_trap_set_handler(AMD64_MACH_TRAP_VECTOR, amd64_mach_trap);
     amd64_idt_gate_init(&idt[AMD64_MACH_TRAP_VECTOR],
         amd64_vector_table[AMD64_MACH_TRAP_VECTOR], 0, 3);
@@ -73,6 +77,8 @@ void amd64_trap_dispatch(struct amd64_trap_frame *frame)
 
 #ifdef AMD64_USER_TRAPS
     if (vector == AMD64_TRAP_PF && amd64_user_page_fault(frame, cr2))
+        return;
+    if (amd64_user_trap_exception(frame))
         return;
 #endif
 
