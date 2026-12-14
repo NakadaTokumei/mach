@@ -201,7 +201,7 @@ ipc_kobject_server(request)
             routine = 0;
         else if (id >= 2000 && id < 2100)
             routine = mach_server_routine(&request->ikm_header);
-        else if (id == 3201 || (id >= 3204 && id <= 3208) || id == 3214)
+        else if (id == 3201 || (id >= 3204 && id <= 3208) || id == 3213 || id == 3214)
             routine = mach_port_server_routine(&request->ikm_header);
         if (routine != 0) {
             (*routine)(&request->ikm_header, &reply->ikm_header);

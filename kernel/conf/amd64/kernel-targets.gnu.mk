@@ -89,3 +89,9 @@ check-mach-ool-native: check-mach-bootstrap-native
 .PHONY: check-mach-exception check-mach-exception-native
 check-mach-exception: check-mach-bootstrap
 check-mach-exception-native: check-mach-ool-native
+
+# Phase 7.3a-d: original external memory manager (read-only page-in).
+# run-bootstrap exercises the independent CPL3 pager and client.
+.PHONY: check-mach-pager check-mach-pager-native
+check-mach-pager: check-mach-bootstrap
+check-mach-pager-native: check-mach-exception-native

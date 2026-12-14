@@ -180,6 +180,11 @@
 #include <mach/vm_statistics.h>
 #include <kern/host.h>
 #include <kern/task.h>
+#ifdef AMD64_USER_TRAPS
+#include <ipc/ipc_port.h>
+#include <kern/ipc_kobject.h>
+#include <ipc/ipc_space.h>
+#endif
 #include <vm/vm_fault.h>
 #include <vm/vm_map.h>
 #include <vm/vm_object.h>
@@ -445,6 +450,32 @@ kern_return_t vm_map(
 	    (max_protection & ~VM_PROT_ALL))
 		return(KERN_INVALID_ARGUMENT);
 
+#ifdef AMD64_USER_TRAPS
+	/* Bounded external pager profile. Keep each supply/lock RPC to one
+	 * page, but allow aligned subranges of an object up to 16 pages. */
+	if (!size || size > vm_map_max(target_map) - vm_map_min(target_map) ||
+	    round_page(size) < size || (mask & (mask + 1)) ||
+	    mask >= vm_map_max(target_map) ||
+	    (cur_protection & ~max_protection))
+		return KERN_INVALID_ARGUMENT;
+	if (memory_object == IP_DEAD)
+		return KERN_INVALID_ARGUMENT;
+	if (IP_VALID(memory_object)) {
+		boolean_t valid;
+		if ((offset & (PAGE_SIZE - 1)) || (size & (PAGE_SIZE - 1)) ||
+		    offset > 16 * PAGE_SIZE || size > 16 * PAGE_SIZE - offset ||
+		    inheritance != VM_INHERIT_NONE)
+			return KERN_INVALID_ARGUMENT;
+		ip_lock(memory_object);
+		valid = ip_active(memory_object) && memory_object->ip_receiver_name &&
+		    memory_object->ip_receiver != ipc_space_kernel &&
+		    memory_object->ip_receiver != ipc_space_reply &&
+		    (ip_kotype(memory_object) == IKOT_NONE || ip_kotype(memory_object) == IKOT_PAGER);
+		ip_unlock(memory_object);
+		if (!valid) return KERN_INVALID_ARGUMENT;
+	}
+#endif
+
         switch (inheritance) {
         case VM_INHERIT_NONE:
         case VM_INHERIT_COPY:
@@ -461,9 +492,20 @@ kern_return_t vm_map(
 		object = VM_OBJECT_NULL;
 		offset = 0;
 		copy = FALSE;
-	} else if ((object = vm_object_enter(memory_object, size, FALSE))
-			== VM_OBJECT_NULL)
-		return(KERN_INVALID_ARGUMENT);
+	} else if ((object = vm_object_enter(memory_object,
+#ifdef AMD64_USER_TRAPS
+                         offset + size,
+#else
+                         size,
+#endif
+                         FALSE)) == VM_OBJECT_NULL)
+                return(KERN_INVALID_ARGUMENT);
+#ifdef AMD64_USER_TRAPS
+        if (object != VM_OBJECT_NULL && (offset > object->size || size > object->size - offset)) {
+                vm_object_deallocate(object);
+                return KERN_INVALID_ARGUMENT;
+        }
+#endif
 
 	/*
 	 *	Perform the copy if requested

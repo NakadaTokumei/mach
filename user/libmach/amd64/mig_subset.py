@@ -13,10 +13,18 @@ profiles = {
              'task_create', 'task_terminate', 'task_get_special_port',
              'task_set_special_port', 'thread_create', 'thread_terminate',
              'thread_get_state', 'thread_set_state', 'thread_resume',
-             'thread_get_special_port', 'thread_set_special_port'},
+             'thread_get_special_port', 'thread_set_special_port',
+             'vm_map', 'memory_object_get_attributes', 'memory_object_set_attributes',
+             'memory_object_ready', 'memory_object_data_error', 'memory_object_data_supply',
+             'vm_set_default_memory_manager', 'memory_object_data_unavailable',
+             'memory_object_lock_request'},
+    'memory_object': {'memory_object_init', 'memory_object_terminate', 'memory_object_data_request',
+                      'memory_object_data_write', 'memory_object_data_return',
+                      'memory_object_lock_completed'},
+    'memory_object_default': {'memory_object_create', 'memory_object_data_initialize'},
     'mach_port': {'mach_port_type', 'mach_port_allocate', 'mach_port_destroy',
                   'mach_port_deallocate', 'mach_port_get_refs', 'mach_port_mod_refs',
-                  'mach_port_request_notification'},
+                  'mach_port_request_notification', 'mach_port_move_member'},
 }
 source, output = map(Path, sys.argv[1:3])
 allowed = profiles[source.stem]

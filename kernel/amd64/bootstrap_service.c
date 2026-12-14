@@ -1,6 +1,6 @@
 /* AMD64 bootstrap adapter: original Mach task/port/thread primitives,
  * with an external ELF instead of the historical makeboot loader_info.
- * The disk/device/default-pager bootstrap is not yet ported. */
+ * The disk/device bootstrap is not yet ported; a bounded RAM pager is used. */
 #include <machine/console.h>
 #include <machine/bootstrap_service.h>
 #include <machine/cpu.h>
@@ -81,18 +81,34 @@ _Noreturn void amd64_bootstrap_start(void)
     mach_port_seqno_t sequence;
     imq_lock(&status->ip_messages);
     require(ipc_mqueue_receive(&status->ip_messages, MACH_RCV_TIMEOUT,
-        sizeof(mach_msg_header_t), 10000, FALSE, 0, &message, &sequence)
+        sizeof(mach_msg_header_t), 20000, FALSE, 0, &message, &sequence)
         == MACH_MSG_SUCCESS, "bootstrap service startup timeout");
-    if (message != IKM_NULL && message->ikm_header.msgh_id != 6700) {
+    if (message != IKM_NULL && message->ikm_header.msgh_id != 6701) {
         amd64_console_puts("Mach bootstrap: service status id=");
         amd64_console_hex(message->ikm_header.msgh_id);
         amd64_console_puts("\r\n");
     }
-    require(message != IKM_NULL && message->ikm_header.msgh_id == 6700,
+    require(message != IKM_NULL && message->ikm_header.msgh_id == 6701,
         "bootstrap service/client handshake");
     ipc_kmsg_destroy(message);
     amd64_console_puts("Mach bootstrap: userspace child / inline right RPC / service handshake PASS\r\n");
     amd64_console_puts("Mach exception: original userspace MIG / UD / LP64 PF / INT3 / state recovery / dead-name PASS\r\n");
+    amd64_console_puts("Mach pager: original MIG init / ready / data request / OOL supply / CPL3 demand / terminate PASS\r\n");
+    amd64_console_puts("Mach pager: external dirty return / lock completion / refault / private COW PASS\r\n");
+    amd64_default_pager_roundtrip();
+    imq_lock(&status->ip_messages);
+    require(ipc_mqueue_receive(&status->ip_messages, MACH_RCV_TIMEOUT,
+        sizeof(mach_msg_header_t), 20000, FALSE, 0, &message, &sequence)
+        == MACH_MSG_SUCCESS, "default pager completion timeout");
+    if (message != IKM_NULL && message->ikm_header.msgh_id != 6700) {
+        amd64_console_puts("Mach default pager: service status id=");
+        amd64_console_hex(message->ikm_header.msgh_id);
+        amd64_console_puts("\r\n");
+    }
+    require(message != IKM_NULL && message->ikm_header.msgh_id == 6700,
+        "default pager completion");
+    ipc_kmsg_destroy(message);
+    amd64_console_puts("Mach default pager: original MIG create / dirty pageout / page-in / unavailable zero / terminate PASS\r\n");
     amd64_console_puts("Mach bootstrap: persistent service running (no debug-exit)\r\n");
     /* Keep the supervisor and service alive; the idle thread handles IRQs. */
     for (;;) {

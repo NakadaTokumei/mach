@@ -1841,8 +1841,18 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 			}
 
 #ifdef AMD64_USER_TRAPS
-            /* Enabled kernel MIG interfaces have no OOL inputs yet. */
-            if (ip_kotype((ipc_port_t)dest) != IKOT_NONE) {
+            /* Only the original memory_object_data_supply (2093) may
+             * send scalar OOL data to a kernel paging control port.
+             * The first pager profile accepts exactly one aligned page;
+             * never feed an entry-list or partial copy into data_supply. */
+            if (ip_kotype((ipc_port_t)dest) != IKOT_NONE &&
+                !(ip_kotype((ipc_port_t)dest) == IKOT_PAGING_REQUEST &&
+                  kmsg->ikm_header.msgh_id == 2093 &&
+                  kmsg->ikm_header.msgh_size == 112 &&
+                  taddr == (vm_offset_t)&kmsg->ikm_header + 56 &&
+                  longform && !is_port && name == MACH_MSG_TYPE_BYTE &&
+                  size == 8 && length == PAGE_SIZE &&
+                  !(*(vm_offset_t *)saddr & (PAGE_SIZE - 1)))) {
                 ipc_kmsg_clean_partial(kmsg, taddr, FALSE, 0);
                 return MACH_SEND_INVALID_TYPE;
             }

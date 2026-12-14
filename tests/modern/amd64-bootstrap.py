@@ -11,7 +11,7 @@ assert (etype, machine, entry) == (2, 62, 0x40000000)
 ph = [struct.unpack_from('<IIQQQQQQ', elf, phoff + i * phsize) for i in range(phnum)]
 loads = [p for p in ph if p[0] == 1]
 assert len(loads) == 2 and not any(p[0] in (2, 3, 7) for p in ph)
-for p, flags, base, limit in zip(loads, (5, 6), (0x40000000, 0x40004000), (0x40004000, 0x40005000)):
+for p, flags, base, limit in zip(loads, (5, 6), (0x40000000, 0x40006000), (0x40006000, 0x40007000)):
     _, prot, off, va, pa, filesz, memsz, align = p
     assert prot == flags and va == pa == base and base + memsz <= limit
     assert 0 < filesz <= memsz and off + filesz <= len(elf) and align == 4096
@@ -29,8 +29,14 @@ for off in range(symtab[4], symtab[4] + symtab[5], symtab[9]):
 for name in ('_start', 'bootstrap_main', 'mach_msg_trap', 'task_create', 'task_terminate',
              'thread_create', 'thread_set_state', 'thread_resume', 'task_get_special_port',
              'exception_rpc_check', 'exc_server', 'catch_exception_raise',
-             'exception_probe_start', 'exception_probe_load', 'exception_probe_break'):
-    assert 0x40000000 <= symbols[name] < 0x40004000, name
+             'exception_probe_start', 'exception_probe_load', 'exception_probe_break',
+             'pager_rpc_check', 'pager_child_main', 'memory_object_server',
+             'memory_object_init', 'memory_object_data_request', 'memory_object_terminate',
+             'default_pager_start', 'default_pager_check', 'default_pager_serve', 'mach_port_move_member', 'memory_object_default_server', 'memory_object_create',
+             'memory_object_data_write', 'memory_object_data_return', 'memory_object_lock_completed',
+             'vm_set_default_memory_manager', 'memory_object_lock_request',
+             'memory_object_ready', 'memory_object_get_attributes', 'memory_object_data_supply', 'vm_map'):
+    assert 0x40000000 <= symbols[name] < 0x40006000, name
 assert 'port_rpc_main' not in symbols
 text = elf[loads[0][2]:loads[0][2]+loads[0][5]]
 assert b'\xcd\x80' in text

@@ -175,3 +175,12 @@ if '--user-rpc' in sys.argv:
         assert symbols[name][1] > 0, name
     assert not any(name in symbols for name in ('amd64_rpc_text', 'amd64_rpc_data', 'amd64_rpc_elf'))
     print('amd64 external ELF loader / boot module / MIG server symbols: PASS (not runtime)')
+
+if '--user-rpc' in sys.argv:
+    for name in ('vm_map', 'vm_object_enter', 'vm_object_lookup',
+                 'memory_object_init', 'memory_object_ready',
+                 'memory_object_get_attributes', 'memory_object_data_request',
+                 'memory_object_data_supply', 'memory_object_data_error',
+                 'memory_object_terminate'):
+        assert symbols[name][1] > 0, name
+    print('amd64 original external memory object / MIG / page-in symbols: PASS (not runtime)')

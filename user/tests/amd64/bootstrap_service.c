@@ -10,6 +10,12 @@
 
 extern void _start(void);
 extern unsigned int exception_rpc_check(mach_port_t receive);
+extern unsigned int pager_rpc_check(mach_port_t receive);
+extern unsigned int default_pager_start(mach_port_t host_priv);
+extern unsigned int default_pager_check(void);
+extern kern_return_t default_pager_join(mach_port_t bootstrap);
+extern _Noreturn void default_pager_serve(mach_port_t bootstrap);
+extern _Noreturn void pager_child_main(void);
 
 struct right_message {
     mach_msg_header_t head;
@@ -106,15 +112,16 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
         mach_port_deallocate(task, child)) fail(report, 9);
     unsigned int exception_step = exception_rpc_check(receive);
     if (exception_step) fail(report, 100 + exception_step);
+    unsigned int pager_step = pager_rpc_check(receive);
+    if (pager_step) fail(report, 200 + pager_step);
+    unsigned int dmm_step = default_pager_start(host_priv);
+    if (dmm_step) fail(report, 300 + dmm_step);
+    if (send_header(report, 6701, MACH_MSG_TYPE_COPY_SEND)) park();
+    dmm_step = default_pager_check();
+    if (dmm_step) fail(report, 300 + dmm_step);
+    if (default_pager_join(receive)) fail(report, 312);
     if (send_header(report, 6700, MACH_MSG_TYPE_COPY_SEND)) park();
-    /* A minimal persistent ping service. No diagnostic completion gate. */
-    for (;;) {
-        mach_msg_header_t ping = {0};
-        if (!mach_msg(&ping, MACH_RCV_MSG, 0, sizeof(ping), receive, 0, MACH_PORT_NULL) &&
-            MACH_PORT_VALID(ping.msgh_remote_port) &&
-            MACH_MSGH_BITS_REMOTE(ping.msgh_bits) == MACH_MSG_TYPE_PORT_SEND_ONCE)
-            (void)send_header(ping.msgh_remote_port, ping.msgh_id + 100, MACH_MSG_TYPE_MOVE_SEND_ONCE);
-    }
+    default_pager_serve(receive);
 }
 
 _Noreturn void bootstrap_main(unsigned long role, mach_port_t receive,
@@ -122,5 +129,6 @@ _Noreturn void bootstrap_main(unsigned long role, mach_port_t receive,
 {
     mig_init(0);
     if (role == 1) child_main();
+    if (role == 2) pager_child_main();
     server_main(receive, host_priv, report);
 }

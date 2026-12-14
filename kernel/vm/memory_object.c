@@ -323,6 +323,7 @@
 #include <vm/vm_kern.h>		/* For kernel_map, vm_move */
 #include <vm/vm_map.h>		/* For vm_map_pageable */
 #include <ipc/ipc_port.h>
+#include <ipc/ipc_space.h>
 
 #include <norma_vm.h>
 #include <norma_ipc.h>
@@ -399,6 +400,22 @@ kern_return_t memory_object_data_supply(object, offset, data_copy, data_cnt,
 		return(KERN_INVALID_ARGUMENT);
 	}
 
+#ifdef AMD64_USER_TRAPS
+	/* Phase 7.3a-d: only one page, no precious/writeback or completion
+	 * right yet. On failure the MIG dispatcher still owns the map copy
+	 * and reply right. The vm_object_lookup reference is ours. */
+	if (data_copy == VM_MAP_COPY_NULL ||
+	    data_copy->type != VM_MAP_COPY_PAGE_LIST ||
+	    data_cnt != PAGE_SIZE || data_copy->size != PAGE_SIZE ||
+	    (data_copy->offset & (PAGE_SIZE - 1)) ||
+	    data_copy->cpy_npages != 1 || vm_map_copy_has_cont(data_copy) ||
+	    (offset & (PAGE_SIZE - 1)) || precious || reply_to != IP_NULL ||
+	    offset < object->paging_offset ||
+	    offset - object->paging_offset >= object->size) {
+		vm_object_deallocate(object);
+		return(KERN_INVALID_ARGUMENT);
+	}
+#endif
 	if (lock_value & ~VM_PROT_ALL) {
 		vm_object_deallocate(object);
 		return(KERN_INVALID_ARGUMENT);
@@ -600,10 +617,19 @@ kern_return_t memory_object_data_error(object, offset, size, error_value)
 	if (object == VM_OBJECT_NULL)
 		return(KERN_INVALID_ARGUMENT);
 
+#ifdef AMD64_USER_TRAPS
+	if (size != PAGE_SIZE || (offset & (PAGE_SIZE - 1)) ||
+	    offset < object->paging_offset ||
+	    offset - object->paging_offset >= object->size) {
+		vm_object_deallocate(object);
+		return(KERN_INVALID_ARGUMENT);
+	}
+#else
 	if (size != round_page(size))
 		return(KERN_INVALID_ARGUMENT);
+#endif
 
-#ifdef	lint
+#ifdef lint
 	/* Error value is ignored at this time */
 	error_value++;
 #endif
@@ -648,8 +674,17 @@ kern_return_t memory_object_data_unavailable(object, offset, size)
 	if (object == VM_OBJECT_NULL)
 		return(KERN_INVALID_ARGUMENT);
 
-	if (size != round_page(size))
-		return(KERN_INVALID_ARGUMENT);
+
+#ifdef AMD64_USER_TRAPS
+        if (size != PAGE_SIZE || (offset & (PAGE_SIZE - 1)) ||
+            offset < object->paging_offset || offset - object->paging_offset >= object->size) {
+            vm_object_deallocate(object);
+            return KERN_INVALID_ARGUMENT;
+        }
+#else
+        if (size != round_page(size))
+            return KERN_INVALID_ARGUMENT;
+#endif
 
 #if	MACH_PAGEMAP
 	if ((offset == 0) && (size > VM_EXTERNAL_LARGE_SIZE) && 
@@ -950,9 +985,21 @@ memory_object_lock_request(object, offset, size,
 	/*
 	 *	Check for bogus arguments.
 	 */
-	if (object == VM_OBJECT_NULL ||
-		((prot & ~VM_PROT_ALL) != 0 && prot != VM_PROT_NO_CHANGE))
-	    return (KERN_INVALID_ARGUMENT);
+	if (object == VM_OBJECT_NULL)
+            return KERN_INVALID_ARGUMENT;
+#ifdef AMD64_USER_TRAPS
+        if (size != PAGE_SIZE || (offset & (PAGE_SIZE - 1)) ||
+            offset < object->paging_offset || offset - object->paging_offset >= object->size ||
+            (should_return != MEMORY_OBJECT_RETURN_NONE && should_return != MEMORY_OBJECT_RETURN_DIRTY &&
+             should_return != MEMORY_OBJECT_RETURN_ALL) ||
+            ((prot & ~VM_PROT_ALL) != 0 && prot != VM_PROT_NO_CHANGE)) {
+            vm_object_deallocate(object);
+            return KERN_INVALID_ARGUMENT;
+        }
+#else
+        if ((prot & ~VM_PROT_ALL) != 0 && prot != VM_PROT_NO_CHANGE)
+            return KERN_INVALID_ARGUMENT;
+#endif
 
 	size = round_page(size);
 
@@ -1199,6 +1246,15 @@ memory_object_set_attributes_common(object, object_ready, may_cache,
 	if (object == VM_OBJECT_NULL)
 		return(KERN_INVALID_ARGUMENT);
 
+#ifdef AMD64_USER_TRAPS
+	/* Persistent caching and pager-initiated COPY_CALL are not audited. */
+	if (!object->internal && (may_cache || (copy_strategy != MEMORY_OBJECT_COPY_NONE &&
+	    copy_strategy != MEMORY_OBJECT_COPY_DELAY))) {
+		vm_object_deallocate(object);
+		return(KERN_INVALID_ARGUMENT);
+	}
+#endif
+
 	/*
 	 *	Verify the attributes of importance
 	 */
@@ -1351,6 +1407,19 @@ kern_return_t	vm_set_default_memory_manager(host, default_manager)
 		return(KERN_INVALID_HOST);
 
 	new_manager = *default_manager;
+#ifdef AMD64_USER_TRAPS
+        if (new_manager != IP_NULL) {
+            boolean_t valid;
+            if (!IP_VALID(new_manager)) return KERN_INVALID_ARGUMENT;
+            ip_lock(new_manager);
+            valid = ip_active(new_manager) && new_manager->ip_receiver_name &&
+                new_manager->ip_receiver != ipc_space_kernel &&
+                new_manager->ip_receiver != ipc_space_reply &&
+                ip_kotype(new_manager) == IKOT_NONE;
+            ip_unlock(new_manager);
+            if (!valid) return KERN_INVALID_ARGUMENT;
+        }
+#endif
 	simple_lock(&memory_manager_default_lock);
 	current_manager = memory_manager_default;
 
