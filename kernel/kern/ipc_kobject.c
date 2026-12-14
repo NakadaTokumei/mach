@@ -192,6 +192,7 @@ ipc_kobject_server(request)
     {
         extern mig_routine_t mach_port_server_routine(const mach_msg_header_t *);
         extern mig_routine_t mach_server_routine(const mach_msg_header_t *);
+        extern mig_routine_t device_server_routine(const mach_msg_header_t *);
         mach_msg_id_t id = request->ikm_header.msgh_id;
 
         routine = 0;
@@ -199,12 +200,30 @@ ipc_kobject_server(request)
          * bootstrap. A remote invocation must instead hold a task port. */
         if (id == 2007 && ip_kotype((ipc_port_t)request->ikm_header.msgh_remote_port) != IKOT_TASK)
             routine = 0;
+        else if (id >= 2800 && id < 2813)
+            routine = device_server_routine(&request->ikm_header);
         else if (id >= 2000 && id < 2100)
             routine = mach_server_routine(&request->ikm_header);
         else if (id == 3201 || (id >= 3204 && id <= 3208) || id == 3213 || id == 3214)
             routine = mach_port_server_routine(&request->ikm_header);
         if (routine != 0) {
             (*routine)(&request->ikm_header, &reply->ikm_header);
+        } else if (id == MACH_NOTIFY_NO_SENDERS &&
+            (ip_kotype((ipc_port_t)request->ikm_header.msgh_remote_port) == IKOT_DEVICE ||
+             ip_kotype((ipc_port_t)request->ikm_header.msgh_remote_port) == IKOT_DEVICE_PAGER) &&
+            request->ikm_header.msgh_size == sizeof(mach_no_senders_notification_t) &&
+            request->ikm_header.msgh_bits == MACH_MSGH_BITS(MACH_MSG_TYPE_PORT_SEND_ONCE, 0) &&
+            request->ikm_header.msgh_local_port == MACH_PORT_NULL) {
+            /* A user has only send rights to device ports. A real notification
+             * consumes the kernel's own send-once right, not a user send right. */
+            extern boolean_t ds_notify(mach_msg_header_t *);
+            ipc_port_t port = (ipc_port_t)request->ikm_header.msgh_remote_port;
+            extern void device_pager_no_senders(ipc_port_t);
+            if (ip_kotype(port) == IKOT_DEVICE_PAGER)
+                device_pager_no_senders(port);
+            else
+                (void)ds_notify(&request->ikm_header);
+            ((mig_reply_header_t *) &reply->ikm_header)->RetCode = MIG_NO_REPLY;
         } else {
             ((mig_reply_header_t *) &reply->ikm_header)->RetCode = MIG_BAD_ID;
         }

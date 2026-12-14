@@ -277,6 +277,8 @@ void
 device_deallocate(device)
 	register device_t	device;
 {
+	if (device == DEVICE_NULL)
+	    return;
 	simple_lock(&device->ref_lock);
 	if (--device->ref_count > 0) {
 	    simple_unlock(&device->ref_lock);

@@ -229,4 +229,4 @@ typedef struct net_rcv_msg 	*net_rcv_msg_t;
 
 
 
-#endif	_DEVICE_NET_STATUS_H_
+#endif /* _DEVICE_NET_STATUS_H_ */

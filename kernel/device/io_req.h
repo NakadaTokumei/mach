@@ -211,6 +211,6 @@ void	iodone(/* io_req_t */);
 	(kfree((vm_offset_t)(ior), sizeof(struct io_req)))
 
 
-zone_t	io_inband_zone; /* for inband reads */
+extern zone_t	io_inband_zone; /* for inband reads */
 
 #endif	_IO_REQ_

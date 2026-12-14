@@ -1841,10 +1841,8 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 			}
 
 #ifdef AMD64_USER_TRAPS
-            /* Only the original memory_object_data_supply (2093) may
-             * send scalar OOL data to a kernel paging control port.
-             * The first pager profile accepts exactly one aligned page;
-             * never feed an entry-list or partial copy into data_supply. */
+            /* Kernel OOL input is limited to page supply and bounded device writes.
+             * Device writes use the original page-list I/O contract. */
             if (ip_kotype((ipc_port_t)dest) != IKOT_NONE &&
                 !(ip_kotype((ipc_port_t)dest) == IKOT_PAGING_REQUEST &&
                   kmsg->ikm_header.msgh_id == 2093 &&
@@ -1852,7 +1850,13 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
                   taddr == (vm_offset_t)&kmsg->ikm_header + 56 &&
                   longform && !is_port && name == MACH_MSG_TYPE_BYTE &&
                   size == 8 && length == PAGE_SIZE &&
-                  !(*(vm_offset_t *)saddr & (PAGE_SIZE - 1)))) {
+                  !(*(vm_offset_t *)saddr & (PAGE_SIZE - 1))) &&
+                !(ip_kotype((ipc_port_t)dest) == IKOT_DEVICE &&
+                  kmsg->ikm_header.msgh_id == 2802 &&
+                  kmsg->ikm_header.msgh_size == 80 &&
+                  taddr == (vm_offset_t)&kmsg->ikm_header + 56 &&
+                  !dealloc && longform && !is_port && name == MACH_MSG_TYPE_BYTE &&
+                  size == 8 && length > 0 && length <= PAGE_SIZE)) {
                 ipc_kmsg_clean_partial(kmsg, taddr, FALSE, 0);
                 return MACH_SEND_INVALID_TYPE;
             }
@@ -1881,7 +1885,8 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 
 
 #ifdef AMD64_USER_TRAPS
-                if ((addr | length) & (PAGE_SIZE - 1))
+                if (ip_kotype((ipc_port_t)dest) != IKOT_DEVICE &&
+                    ((addr | length) & (PAGE_SIZE - 1)))
                     kr = amd64_ool_partial_copy(map, addr, length, &copy);
                 else
 #endif

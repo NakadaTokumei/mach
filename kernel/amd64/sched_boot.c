@@ -10,6 +10,7 @@
 #include <machine/user.h>
 #include <machine/physmem.h>
 #include <machine/bootstrap_service.h>
+#include <device/device_port.h>
 #include <ipc/ipc_port.h>
 #include <ipc/ipc_kmsg.h>
 #include <ipc/ipc_init.h>
@@ -126,6 +127,9 @@ static void scheduler_main(void)
 {
     thread_t self = current_thread();
     require(self->task == kernel_task && self->kernel_stack, "startup thread");
+#ifdef AMD64_IPC_BOOT_PORT_MIG
+    device_service_create();
+#endif
     if (amd64_physmem_bootstrap_mode()) amd64_bootstrap_start();
     worker = kernel_thread(kernel_task, worker_main, 0);
     assert_wait((event_t)&ready, FALSE);

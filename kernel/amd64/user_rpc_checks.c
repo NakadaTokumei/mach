@@ -17,15 +17,16 @@
 #include <mach/task_special_ports.h>
 #include <ipc/ipc_port.h>
 #include <ipc/ipc_object.h>
+#include <device/device_port.h>
 #include <kern/host.h>
 #include <mach/vm_param.h>
 #include <stdint.h>
 
 #ifdef AMD64_IPC_BOOT_PORT_MIG
 #define RPC_TEXT 0x40000000UL
-#define RPC_DATA 0x40004000UL
-#define RPC_STACK 0x40008000UL
-#define RPC_STACK_TOP 0x4000c000UL
+#define RPC_DATA 0x40006000UL
+#define RPC_STACK 0x40009000UL
+#define RPC_STACK_TOP 0x4000d000UL
 static vm_offset_t rpc_entry;
 extern _Noreturn void amd64_vm_boot_fail(const char *);
 extern kern_return_t vm_allocate(vm_map_t, vm_offset_t *, vm_size_t, boolean_t);
@@ -149,6 +150,12 @@ void amd64_user_rpc_checks(void)
         "ELF PT_LOAD mapping");
     require(!pmap_access(vm_map_pmap(rpc_task->map), RPC_STACK - PAGE_SIZE), "RPC stack guard");
     amd64_console_puts("Mach ELF: header / PT_LOAD / W^X / stack guard PASS\r\n");
+    mach_port_t device_master = ipc_port_copyout_send(
+        ipc_port_make_send(master_device_port), rpc_task->itk_space);
+    require(MACH_PORT_VALID(device_master), "RPC device master grant");
+    vm_offset_t device_slot = pmap_extract(vm_map_pmap(rpc_task->map), RPC_DATA + 8);
+    require(device_slot != 0, "RPC device capability slot");
+    *(mach_port_t *)device_slot = device_master;
     require(thread_create(rpc_task, &rpc_thread) == KERN_SUCCESS, "RPC thread_create");
     struct amd64_thread_state state = {
         .rip = rpc_entry, .rsp = RPC_STACK_TOP, .cs = AMD64_USER_CS,
@@ -220,6 +227,11 @@ void amd64_user_rpc_checks(void)
     amd64_console_puts("Mach IPC: long inline / timeout pseudo-copyout / large receive / invalid buffer cleanup PASS\r\n");
     amd64_console_puts("Mach IPC: OOL make/move send / send-once / receive dispositions PASS\r\n");
     amd64_console_puts("Mach IPC: original MIG no-senders / dead-name notification PASS\r\n");
+#ifdef AMD64_VM_NATIVE_TEST
+    amd64_console_puts("Mach device: original MIG inband / OOL / resident map / no-senders / close PASS (model)\r\n");
+#else
+    amd64_console_puts("Mach device: original MIG inband / OOL / queued read / resident map / no-senders / close PASS\r\n");
+#endif
     amd64_console_puts("Mach ELF: initialized data / BSS zero-fill PASS\r\n");
     amd64_console_puts("Mach user RPC: combined send/receive / port lifecycle / reply cache PASS\r\n");
     amd64_console_puts("Mach user RPC: task/thread info / VM allocate-protect-deallocate / demand IPC copy PASS\r\n");

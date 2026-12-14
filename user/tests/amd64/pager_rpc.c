@@ -375,7 +375,7 @@ unsigned int pager_rpc_check(mach_port_t receive)
             VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) || address != PAGER_ADDRESS) return 2;
     if (dispatch(pager, FALSE) || stage != 1) return 3;
     struct amd64_thread_state state = { .rip = (natural_t)_start,
-        .rsp = 0x4000c000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202, .rdi = 2 };
+        .rsp = 0x4000d000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202, .rdi = 2 };
     if (thread_set_state(thread, AMD64_THREAD_STATE, (thread_state_t)&state,
         AMD64_THREAD_STATE_COUNT) || thread_resume(thread)) return 4;
     if (dispatch(pager, FALSE) || stage != 2) return 5;

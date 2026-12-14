@@ -184,3 +184,12 @@ if '--user-rpc' in sys.argv:
                  'memory_object_terminate'):
         assert symbols[name][1] > 0, name
     print('amd64 original external memory object / MIG / page-in symbols: PASS (not runtime)')
+    for name in ('device_service_create', 'master_device_port', 'dev_port_lookup',
+                 'device_lookup', 'device_server_routine', 'ds_device_open',
+                 'ds_device_close', 'ds_device_read_inband', 'ds_device_write_inband',
+                 'ds_device_get_status', 'ds_device_read', 'ds_device_write',
+                 'ds_device_map', 'device_pager_setup', 'device_pager_reference',
+                 'device_pager_no_senders', 'vm_object_page_map',
+                 'io_done_thread', 'iodone', 'ata_read'):
+        assert name in symbols, name
+    print('amd64 original device service / MIG / OOL / completion / resident pager / ATA symbols: PASS (not runtime)')

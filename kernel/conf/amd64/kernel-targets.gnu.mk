@@ -95,3 +95,18 @@ check-mach-exception-native: check-mach-ool-native
 .PHONY: check-mach-pager check-mach-pager-native
 check-mach-pager: check-mach-bootstrap
 check-mach-pager-native: check-mach-exception-native
+
+# Phase 7.4: original device service, resident mapping and generated clients.
+.PHONY: check-mach-device check-mach-device-native
+check-mach-device: check-mach-bootstrap
+check-mach-device-native: check-mach-pager-native
+
+# The fixture is disposable and QEMU uses a temporary overlay. The kernel
+# driver itself does not implement media writes.
+ATA_FIXTURE := $(KERNEL_IMAGE_DIR)/ata-fixture.img
+$(ATA_FIXTURE): $(ROOT)/tests/modern/ata-fixture.py
+	mkdir -p $(@D)
+	$(PYTHON) $< $@
+.PHONY: run-bootstrap-ata
+run-bootstrap-ata: check-mach-bootstrap $(ATA_FIXTURE)
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -drive file=$(ATA_FIXTURE),format=raw,if=ide,index=0,snapshot=on -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf -append mach-bootstrap

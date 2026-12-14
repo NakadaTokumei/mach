@@ -58,7 +58,7 @@
 /*
  * Map for device IO memory.
  */
-vm_map_t	device_io_map;
+extern vm_map_t	device_io_map;
 
 kern_return_t	device_read_alloc();
 kern_return_t	device_write_get();

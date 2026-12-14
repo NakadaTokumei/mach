@@ -92,13 +92,13 @@
  */
 #include <device/device_types_kernel.h>
 
-#else	KERNEL
+#else /* KERNEL */
 /*
  * Device handle.
  */
 typedef	mach_port_t	device_t;
 
-#endif	KERNEL
+#endif /* KERNEL */
 
 /*
  * Device name string
@@ -180,4 +180,4 @@ typedef	int		io_return_t;
 #define D_NO_MEMORY		2508	/* memory allocation failure */
 #define D_READ_ONLY		2509	/* device cannot be written to */
 
-#endif	DEVICE_TYPES_H
+#endif /* DEVICE_TYPES_H */

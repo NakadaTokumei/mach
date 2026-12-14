@@ -74,3 +74,12 @@ ipc/mach_msg.c                          standard
 
 # Original Mach trap table (reviewed subset on AMD64).
 kern/syscall_sw.c                       standard
+
+# Original device service, synchronous in-band bring-up.
+device/device_init.c                     standard
+device/dev_lookup.c                      standard
+device/dev_name.c                        standard
+device/ds_routines.c                     standard
+device/dev_pager_resident.c               standard
+./device/device_reply_user.c             standard
+./device/device_server.c                 standard

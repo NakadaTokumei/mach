@@ -262,6 +262,7 @@ struct vm_object {
 						 */
 	/* boolean_t */		use_shared_copy : 1,/* Use shared (i.e.,
 						 * delayed) copy on write */
+	/* boolean_t */         device_resident:1, /* Restricted device mapping */
 	/* boolean_t */		shadowed: 1;	/* Shadow may exist */
 
 	queue_chain_t		cached_list;	/* Attachment point for the list

@@ -28,7 +28,7 @@ SELECTED_OBJS := $(filter-out $(KERNEL_EXCLUDED),$(SELECTED_OBJS))
 KERNEL_OBJECTS := $(addprefix $(KERNEL_OBJ)/,$(SELECTED_OBJS))
 KERNEL_RULES := $(CONFIG_MANIFEST) $(ROOT)/Makeconf.gnu $(CONF)/kernel.gnu.mk \
     $(CONF)/mig.mk $(CONF)/$(ARCH)/flags.gnu.mk $(KERNEL_TEST_RULES)
-KERNEL_HEADERS := $(MIG_PAGER_HEADERS)
+KERNEL_HEADERS := $(MIG_CLIENT_HEADERS)
 
 # The AMD64 config generator preserves './' on generated sources; other
 # sources live under the kernel source directory. No independent source list.

@@ -61,6 +61,7 @@
 #include <device/device_types.h>
 #include <device/dev_hdr.h>
 #include <device/conf.h>
+#include <limits.h>
 
 
 
@@ -143,6 +144,8 @@ boolean_t dev_name_lookup(name, ops, unit)
 	     */
 	    while ((c = *cp) != '\0' &&
 		    c >= '0' && c <= '9') {
+		if (j > (INT_MAX - (c - '0')) / 10)
+		    return FALSE;
 		j = j * 10 + (c - '0');
 		cp++;
 	    }
@@ -181,6 +184,8 @@ boolean_t dev_name_lookup(name, ops, unit)
 	 */
 	j = dev->d_subdev;
 	if (j > 0) {
+	    if (*unit > (INT_MAX - (j - 1)) / j)
+		return FALSE;
 	    if (c >= 'a' && c < 'a' + j) {
 		/*
 		 * Minor number is <subdev_count>*unit + letter.

@@ -38,3 +38,6 @@ amd64/user_elf.c                        standard
 
 amd64/bootstrap_service.c standard
 amd64/bootstrap_checks.c  standard
+
+amd64/device_conf.c                      standard
+amd64/ata_device.c                       standard

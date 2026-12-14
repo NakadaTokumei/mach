@@ -254,6 +254,7 @@
  */
 
 #include <norma_device.h>
+#include <limits.h>
 
 #include <mach/boolean.h>
 #include <mach/kern_return.h>
@@ -283,11 +284,163 @@
 #include <device/conf.h>
 #include <device/io_req.h>
 #include <device/ds_routines.h>
+#ifdef AMD64_IPC_BOOT
+#include <device/dev_pager_resident.h>
+#endif
 #include <device/net_status.h>
 #include <device/device_port.h>
 #include <device/device_reply.h>
 
 #include <machine/machspl.h>
+
+vm_map_t device_io_map;
+zone_t io_inband_zone;
+
+static device_t ds_open_complete(io_req_t);
+static void ds_close_finish(device_t);
+
+#ifdef AMD64_IPC_BOOT
+#define D_CLOSE_PENDING 0x0002
+
+/* Caller holds a device reference. Recheck the port after deferred I/O or
+ * a stale notification; only close when no send rights remain. */
+static void
+ds_check_no_senders(device_t device)
+{
+    ipc_port_t port, notify, previous;
+    boolean_t close = FALSE;
+
+    device_lock(device);
+    if (device->state != DEV_STATE_OPEN) {
+        device_unlock(device);
+        return;
+    }
+    port = device->port;
+    notify = ipc_port_make_sonce(port);
+    ip_lock(port);
+    if (port->ip_srights != 0) {
+        /* A new opener won the race. Rearm for the next zero-sender event. */
+        device->flag &= ~D_CLOSE_PENDING;
+        if (port->ip_nsrequest == IP_NULL) {
+            ipc_port_nsrequest(port, port->ip_mscount, notify, &previous);
+            assert(previous == IP_NULL);
+            notify = IP_NULL;
+        } else
+            ip_unlock(port);
+    } else {
+        ip_unlock(port);
+        if (device->io_in_progress != 0)
+            device->flag |= D_CLOSE_PENDING;
+        else {
+            device->flag &= ~D_CLOSE_PENDING;
+            device->open_count = 0;
+            device->state = DEV_STATE_CLOSING;
+            close = TRUE;
+        }
+    }
+    device_unlock(device);
+    if (notify != IP_NULL)
+        ipc_port_release_sonce(notify);
+    if (close)
+        ds_close_finish(device);
+}
+
+/* Keep the driver open across blocking VM work and deferred completion. */
+static io_return_t
+ds_io_begin(device_t device)
+{
+    if (device == DEVICE_NULL)
+        return D_NO_SUCH_DEVICE;
+    device_lock(device);
+    if (device->state != DEV_STATE_OPEN) {
+        device_unlock(device);
+        return D_NO_SUCH_DEVICE;
+    }
+    if (device->io_in_progress == SHRT_MAX) {
+        device_unlock(device);
+        return D_WOULD_BLOCK;
+    }
+    device->io_in_progress++;
+    device_unlock(device);
+    device_reference(device);
+    return D_SUCCESS;
+}
+
+static void
+ds_io_end(device_t device)
+{
+    device_lock(device);
+    assert(device->io_in_progress > 0);
+    device->io_in_progress--;
+    boolean_t pending = device->io_in_progress == 0 &&
+        (device->flag & D_CLOSE_PENDING);
+    device_unlock(device);
+    if (pending)
+        ds_check_no_senders(device);
+    device_deallocate(device);
+}
+
+/* Allocate before taking an I/O reference; failure must not pin the device. */
+static io_req_t
+ds_io_alloc(void)
+{
+    io_req_t ior = (io_req_t)kalloc(sizeof(*ior));
+    if (ior != 0) {
+        bzero(ior, sizeof(*ior));
+        simple_lock_init(&ior->io_req_lock);
+    }
+    return ior;
+}
+
+/* Convert only initialized bytes to a VM copy. The kernel allocation is
+ * consumed on success; on failure this routine frees it itself. */
+static io_return_t
+ds_read_copy(io_req_t ior, vm_map_copy_t *copy,
+             mach_msg_type_number_t *count)
+{
+    vm_offset_t address = (vm_offset_t)ior->io_data;
+    vm_size_t size = ior->io_alloc_size;
+    io_return_t result = ior->io_error;
+
+    *copy = VM_MAP_COPY_NULL;
+    *count = 0;
+    if (result == D_SUCCESS) {
+        if (ior->io_residual < 0 || ior->io_residual > ior->io_count ||
+            ior->io_count - ior->io_residual > size)
+            result = D_IO_ERROR;
+        else
+            *count = ior->io_count - ior->io_residual;
+    }
+    if (result == D_SUCCESS && *count != 0) {
+        bzero((char *)address + *count, size - *count);
+        result = vm_map_copyin_page_list(kernel_map, address, *count,
+                                         TRUE, TRUE, copy, FALSE);
+        if (result == KERN_SUCCESS)
+            return D_SUCCESS;
+        *count = 0;
+    }
+    if (size != 0)
+        kmem_free(kernel_map, address, size);
+    return result;
+}
+
+static boolean_t
+ds_read_ool_done(io_req_t ior)
+{
+    vm_map_copy_t copy;
+    mach_msg_type_number_t count;
+    io_return_t result = ds_read_copy(ior, &copy, &count);
+
+    /* Release the driver before the client can issue a final close. */
+    ds_io_end(ior->io_device);
+    /* The queued request owns the reply right and the VM copy. */
+    if (ds_device_read_reply(ior->io_reply_port, ior->io_reply_port_type,
+                             result, (io_buf_ptr_t)copy, count) != MACH_MSG_SUCCESS &&
+        copy != VM_MAP_COPY_NULL)
+        vm_map_copy_discard(copy);
+    return TRUE;
+}
+#endif
 
 io_return_t
 ds_device_open(open_port, reply_port, reply_port_type,
@@ -315,9 +468,13 @@ ds_device_open(open_port, reply_port, reply_port_type,
 	 * There must be a reply port.
 	 */
 	if (!IP_VALID(reply_port)) {
+#ifdef AMD64_IPC_BOOT
+	    return D_INVALID_OPERATION;
+#else
 	    printf("ds_* invalid reply port\n");
 	    Debugger("ds_* reply_port");
 	    return (MIG_NO_REPLY);	/* no sense in doing anything */
+#endif
 	}
 
 #if	NORMA_DEVICE
@@ -360,6 +517,16 @@ ds_device_open(open_port, reply_port, reply_port_type,
 	/*
 	 * Find the device.
 	 */
+#ifdef AMD64_IPC_BOOT
+	/* The MIG field is fixed-size and may be supplied by a raw sender. */
+	{
+	    unsigned int i;
+	    for (i = 0; i < sizeof(dev_name_t) && name[i] != '\0'; i++)
+		;
+	    if (i == sizeof(dev_name_t))
+		return D_NO_SUCH_DEVICE;
+	}
+#endif
 	device = device_lookup(name);
 	if (device == DEVICE_NULL)
 	    return (D_NO_SUCH_DEVICE);
@@ -382,7 +549,7 @@ ds_device_open(open_port, reply_port, reply_port_type,
 	 */
 	if (device->state == DEV_STATE_OPEN) {
 
-	    if (device->flag & D_EXCL_OPEN) {
+	    if ((device->flag & D_EXCL_OPEN) || device->open_count == SHRT_MAX) {
 		/*
 		 * Cannot open a second time.
 		 */
@@ -457,15 +624,22 @@ ds_device_open(open_port, reply_port, reply_port_type,
 	 * Return result via ds_open_done.
 	 */
 	ior->io_error = result;
+#ifdef AMD64_IPC_BOOT
+	/* Synchronous driver: let the generated server construct the reply. */
+	*device_p = ds_open_complete(ior);
+	io_req_free(ior);
+	return result;
+#else
 	(void) ds_open_done(ior);
 
 	io_req_free(ior);
 
 	return (MIG_NO_REPLY);	/* reply already sent */
+#endif
 }
 
-boolean_t
-ds_open_done(ior)
+static device_t
+ds_open_complete(ior)
 	register io_req_t	ior;
 {
 	kern_return_t		result;
@@ -508,6 +682,16 @@ ds_open_done(ior)
 
 	    /* donate device reference to get port */
 	}
+	return device;
+}
+
+boolean_t
+ds_open_done(ior)
+	io_req_t ior;
+{
+	device_t device = ds_open_complete(ior);
+	kern_return_t result = ior->io_error;
+
 	/*
 	 * Must explicitly convert device to port, since
 	 * device_reply interface is built as 'user' side
@@ -533,18 +717,20 @@ ds_device_close(device)
 
 	device_lock(device);
 
-	/*
-	 * If device will remain open, do nothing.
-	 */
-	if (--device->open_count > 0) {
+	/* Reject a stale or already-closing device before changing its count. */
+	if (device->state != DEV_STATE_OPEN || device->open_count <= 0) {
 	    device_unlock(device);
-	    return (D_SUCCESS);
+	    return D_NO_SUCH_DEVICE;
 	}
-
-	/*
-	 * If device is being closed, do nothing.
-	 */
-	if (device->state == DEV_STATE_CLOSING) {
+#ifdef AMD64_IPC_BOOT
+    /* A final close must not invalidate a queued driver's state. */
+    if (device->open_count == 1 && device->io_in_progress != 0) {
+        device_unlock(device);
+        return D_WOULD_BLOCK;
+    }
+#endif
+	/* If another open remains, retain the port and driver instance. */
+	if (--device->open_count > 0) {
 	    device_unlock(device);
 	    return (D_SUCCESS);
 	}
@@ -556,11 +742,14 @@ ds_device_close(device)
 	device->state = DEV_STATE_CLOSING;
 	device_unlock(device);
 
-	/*
-	 * ? wait for IO to end ?
-	 *   only if device wants to
-	 */
+    ds_close_finish(device);
+    return D_SUCCESS;
+}
 
+/* The caller owns a reference and has marked the device CLOSING. */
+static void
+ds_close_finish(device_t device)
+{
 	/*
 	 * Remove the device-port association.
 	 */
@@ -577,14 +766,13 @@ ds_device_close(device)
 	 * to open it, the open can now proceed.
 	 */
 	device_lock(device);
+	device->port = IP_NULL;
 	device->state = DEV_STATE_INIT;
 	if (device->io_wait) {
 	    device->io_wait = FALSE;
 	    thread_wakeup((event_t)device);
 	}
 	device_unlock(device);
-
-	return (D_SUCCESS);
 }
 
 /*
@@ -599,11 +787,50 @@ ds_device_write(device, reply_port, reply_port_type, mode, recnum,
 	dev_mode_t		mode;
 	recnum_t		recnum;
 	io_buf_ptr_t		data;
-	unsigned int		data_count;
+	mach_msg_type_number_t	data_count;
 	int			*bytes_written;	/* out */
 {
 	register io_req_t	ior;
 	register io_return_t	result;
+#ifdef AMD64_IPC_BOOT
+    vm_map_copy_t copy = (vm_map_copy_t)data;
+
+    *bytes_written = 0;
+    if (!IP_VALID(reply_port))
+        return D_INVALID_OPERATION;
+    if (data_count == 0 || data_count > PAGE_SIZE || copy == VM_MAP_COPY_NULL ||
+        copy->type != VM_MAP_COPY_PAGE_LIST || copy->size != data_count ||
+        vm_map_copy_has_cont(copy))
+        return D_INVALID_SIZE;
+    ior = ds_io_alloc();
+    if (ior == 0)
+        return D_NO_MEMORY;
+    result = ds_io_begin(device);
+    if (result != D_SUCCESS) {
+        io_req_free(ior);
+        return result;
+    }
+    ior->io_device = device;
+    ior->io_unit = device->dev_number;
+    ior->io_op = IO_WRITE; /* bounded writes complete synchronously */
+    ior->io_mode = mode;
+    ior->io_recnum = recnum;
+    ior->io_data = data;
+    ior->io_count = ior->io_total = data_count;
+    result = (*device->dev_ops->d_write)(device->dev_number, ior);
+    if (result == D_SUCCESS) {
+        *bytes_written = ior->io_total - ior->io_residual;
+        /* The driver mapped the copy using device_write_get. */
+        if (ior->io_copy != VM_MAP_COPY_NULL)
+            (void)device_write_dealloc(ior);
+        else
+            vm_map_copy_discard(copy);
+    }
+    /* On error the MIG dispatcher destroys the unconsumed input copy. */
+    ds_io_end(device);
+    io_req_free(ior);
+    return result;
+#else
 
 	/*
 	 * Refuse if device is dead or not completely open.
@@ -685,6 +912,7 @@ ds_device_write(device, reply_port, reply_port_type, mode, recnum,
 
 	io_req_free(ior);
 	return (result);
+#endif
 }
 
 /*
@@ -699,7 +927,7 @@ ds_device_write_inband(device, reply_port, reply_port_type, mode, recnum,
 	dev_mode_t		mode;
 	recnum_t		recnum;
 	io_buf_ptr_inband_t	data;
-	unsigned int		data_count;
+	mach_msg_type_number_t	data_count;
 	int			*bytes_written; /* out */
 {
 	register io_req_t	ior;
@@ -714,15 +942,30 @@ ds_device_write_inband(device, reply_port, reply_port_type, mode, recnum,
 	if (device->state != DEV_STATE_OPEN)
 	    return (D_NO_SUCH_DEVICE);
 
-	if (data == 0)
+	if (data == 0 || data_count > IO_INBAND_MAX)
 	   return (D_INVALID_SIZE);
+#ifdef AMD64_IPC_BOOT
+	if (!IP_VALID(reply_port))
+	    return D_INVALID_OPERATION;
+#endif
 
 	/* XXX note that a CLOSE may proceed at any point */
 
 	/*
 	 * Package the write request for the device driver.
 	 */
-	io_req_alloc(ior, 0);
+#ifdef AMD64_IPC_BOOT
+    ior = ds_io_alloc();
+    if (ior == 0)
+        return D_NO_MEMORY;
+    result = ds_io_begin(device);
+    if (result != D_SUCCESS) {
+        io_req_free(ior);
+        return result;
+    }
+#else
+    io_req_alloc(ior, 0);
+#endif
 
 	ior->io_device		= device;
 	ior->io_unit		= device->dev_number;
@@ -742,7 +985,9 @@ ds_device_write_inband(device, reply_port, reply_port_type, mode, recnum,
 	/*
 	 * The ior keeps an extra reference for the device.
 	 */
-	device_reference(device);
+#ifndef AMD64_IPC_BOOT
+    device_reference(device);
+#endif
 
 	/*
 	 * And do the write.
@@ -763,7 +1008,11 @@ ds_device_write_inband(device, reply_port, reply_port_type, mode, recnum,
 	/*
 	 * Remove the extra reference.
 	 */
-	device_deallocate(device);
+#ifdef AMD64_IPC_BOOT
+    ds_io_end(device);
+#else
+    device_deallocate(device);
+#endif
 
 	io_req_free(ior);
 	return (result);
@@ -1025,10 +1274,46 @@ ds_device_read(device, reply_port, reply_port_type, mode, recnum,
 	recnum_t		recnum;
 	int			bytes_wanted;
 	io_buf_ptr_t		*data;		/* out */
-	unsigned int		*data_count;	/* out */
+	mach_msg_type_number_t	*data_count;	/* out */
 {
 	register io_req_t	ior;
 	register io_return_t	result;
+#ifdef AMD64_IPC_BOOT
+    vm_map_copy_t copy;
+
+    *data = 0;
+    *data_count = 0;
+    if (bytes_wanted < 0 || bytes_wanted > PAGE_SIZE)
+        return D_INVALID_SIZE;
+    if (!IP_VALID(reply_port))
+        return D_INVALID_OPERATION;
+    ior = ds_io_alloc();
+    if (ior == 0)
+        return D_NO_MEMORY;
+    result = ds_io_begin(device);
+    if (result != D_SUCCESS) {
+        io_req_free(ior);
+        return result;
+    }
+    ior->io_device = device;
+    ior->io_unit = device->dev_number;
+    ior->io_op = IO_READ | IO_CALL;
+    ior->io_mode = mode;
+    ior->io_recnum = recnum;
+    ior->io_count = bytes_wanted;
+    ior->io_done = ds_read_ool_done;
+    ior->io_reply_port = reply_port;
+    ior->io_reply_port_type = reply_port_type;
+    result = (*device->dev_ops->d_read)(device->dev_number, ior);
+    if (result == D_IO_QUEUED)
+        return MIG_NO_REPLY;
+    ior->io_error = result;
+    result = ds_read_copy(ior, &copy, data_count);
+    *data = (io_buf_ptr_t)copy;
+    ds_io_end(device);
+    io_req_free(ior);
+    return result;
+#else
 
 #ifdef lint
 	*data = *data;
@@ -1098,6 +1383,7 @@ ds_device_read(device, reply_port, reply_port_type, mode, recnum,
 	io_req_free(ior);
 
 	return (MIG_NO_REPLY);	/* reply has already been sent. */
+#endif
 }
 
 /*
@@ -1113,7 +1399,7 @@ ds_device_read_inband(device, reply_port, reply_port_type, mode, recnum,
 	recnum_t		recnum;
 	int			bytes_wanted;
 	char			*data;		/* pointer to OUT array */
-	unsigned int		*data_count;	/* out */
+	mach_msg_type_number_t	*data_count;	/* out */
 {
 	register io_req_t	ior;
 	register io_return_t	result;
@@ -1132,21 +1418,40 @@ ds_device_read_inband(device, reply_port, reply_port_type, mode, recnum,
 	if (device->state != DEV_STATE_OPEN)
 	    return (D_NO_SUCH_DEVICE);
 
+#ifdef AMD64_IPC_BOOT
+	if (bytes_wanted < 0 || bytes_wanted > IO_INBAND_MAX)
+	    return D_INVALID_SIZE;
+#endif
 	/* XXX note that a CLOSE may proceed at any point */
 
 	/*
 	 * There must be a reply port.
 	 */
 	if (!IP_VALID(reply_port)) {
+#ifdef AMD64_IPC_BOOT
+	    return D_INVALID_OPERATION;
+#else
 	    printf("ds_* invalid reply port\n");
 	    Debugger("ds_* reply_port");
 	    return (MIG_NO_REPLY);	/* no sense in doing anything */
+#endif
 	}
 
 	/*
 	 * Package the read for the device driver
 	 */
-	io_req_alloc(ior, 0);
+#ifdef AMD64_IPC_BOOT
+    ior = ds_io_alloc();
+    if (ior == 0)
+        return D_NO_MEMORY;
+    result = ds_io_begin(device);
+    if (result != D_SUCCESS) {
+        io_req_free(ior);
+        return result;
+    }
+#else
+    io_req_alloc(ior, 0);
+#endif
 
 	ior->io_device		= device;
 	ior->io_unit		= device->dev_number;
@@ -1167,7 +1472,9 @@ ds_device_read_inband(device, reply_port, reply_port_type, mode, recnum,
 	/*
 	 * The ior keeps an extra reference for the device.
 	 */
-	device_reference(device);
+#ifndef AMD64_IPC_BOOT
+    device_reference(device);
+#endif
 
 	/*
 	 * Do the read.
@@ -1184,10 +1491,25 @@ ds_device_read_inband(device, reply_port, reply_port_type, mode, recnum,
 	 * Return result, via ds_read_done.
 	 */
 	ior->io_error = result;
+#ifdef AMD64_IPC_BOOT
+	/* Only synchronous drivers are registered in this profile. */
+	*data_count = 0;
+	if (result == D_SUCCESS) {
+	    *data_count = ior->io_count - ior->io_residual;
+	    if (*data_count != 0)
+		bcopy(ior->io_data, data, *data_count);
+	}
+	if (ior->io_alloc_size != 0)
+	    zfree(io_inband_zone, (vm_offset_t)ior->io_data);
+    ds_io_end(device);
+	io_req_free(ior);
+	return result;
+#else
 	(void) ds_read_done(ior);
 	io_req_free(ior);
 
 	return (MIG_NO_REPLY);	/* reply has already been sent. */
+#endif
 }
 
 
@@ -1423,19 +1745,42 @@ ds_device_map(device, protection, offset, size, pager, unmap)
 
 	/* XXX note that a CLOSE may proceed at any point */
 
-	return (device_pager_setup(device, protection, offset, size,
-				    (mach_port_t*)pager));
+#ifdef AMD64_IPC_BOOT
+    io_return_t result;
+
+    *pager = IP_NULL;
+    if (unmap)
+        return D_INVALID_OPERATION;
+    result = ds_io_begin(device);
+    if (result != D_SUCCESS)
+        return result;
+    result = device_pager_setup(device, protection, offset, size, pager);
+    ds_io_end(device);
+    return result;
+#else
+    return (device_pager_setup(device, protection, offset, size,
+                              (mach_port_t*)pager));
+#endif
 }
 
 /*
- * Doesn't do anything (yet).
+ * Device-port no-senders notification.
  */
 void ds_no_senders(notification)
 	mach_no_senders_notification_t *notification;
 {
+#ifdef AMD64_IPC_BOOT
+    ipc_port_t port = (ipc_port_t)notification->not_header.msgh_remote_port;
+    device_t device = dev_port_lookup(port);
+    if (device != DEVICE_NULL) {
+        ds_check_no_senders(device);
+        device_deallocate(device);
+    }
+#else
 	printf("ds_no_senders called! device_port=0x%x count=%d\n",
 	       notification->not_header.msgh_remote_port,
 	       notification->not_count);
+#endif
 }
 
 boolean_t

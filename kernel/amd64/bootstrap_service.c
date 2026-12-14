@@ -1,6 +1,6 @@
 /* AMD64 bootstrap adapter: original Mach task/port/thread primitives,
  * with an external ELF instead of the historical makeboot loader_info.
- * The disk/device bootstrap is not yet ported; a bounded RAM pager is used. */
+ * The disk bootstrap is not yet ported; a bounded RAM pager is used. */
 #include <machine/console.h>
 #include <machine/bootstrap_service.h>
 #include <machine/cpu.h>
@@ -15,6 +15,7 @@
 #include <ipc/ipc_port.h>
 #include <ipc/ipc_space.h>
 #include <ipc/ipc_kmsg.h>
+#include <device/device_port.h>
 #include <mach/task_special_ports.h>
 #include <mach/thread_status.h>
 
@@ -31,7 +32,8 @@ static void require(int ok, const char *message)
 
 #ifdef AMD64_IPC_BOOT_PORT_MIG
 /* Same capability grant as kern/bootstrap.c:bootstrap_create(), without
- * assuming the historical fixed local names. No device port is fabricated. */
+ * assuming historical fixed local names. The device master is granted
+ * separately by the bootstrap loader. */
 kern_return_t amd64_bootstrap_ports(task_t task, mach_port_t *receive,
     mach_port_t *host_priv)
 {
@@ -64,12 +66,15 @@ _Noreturn void amd64_bootstrap_start(void)
     require(IP_VALID(status), "bootstrap status port");
     report = ipc_port_copyout_send(ipc_port_make_send(status), task->itk_space);
     require(MACH_PORT_VALID(report), "bootstrap status send right");
-    require(amd64_elf_load(task, elf, size, 0x40008000UL, 0x4000c000UL, &entry)
+    require(amd64_elf_load(task, elf, size, 0x40009000UL, 0x4000d000UL, &entry)
         == KERN_SUCCESS, "bootstrap ELF load");
+    mach_port_t device_master = ipc_port_copyout_send(
+        ipc_port_make_send(master_device_port), task->itk_space);
+    require(MACH_PORT_VALID(device_master), "bootstrap device master grant");
     require(thread_create(task, &thread) == KERN_SUCCESS, "bootstrap thread");
-    struct amd64_thread_state state = { .rip = entry, .rsp = 0x4000c000UL,
+    struct amd64_thread_state state = { .rip = entry, .rsp = 0x4000d000UL,
         .cs = AMD64_USER_CS, .ss = AMD64_USER_DS, .rflags = 0x202,
-        .rdi = 0, .rsi = receive, .rdx = host_priv, .rcx = report };
+        .rdi = 0, .rsi = receive, .rdx = host_priv, .rcx = report, .r8 = device_master };
     require(thread_set_state(thread, AMD64_THREAD_STATE, (natural_t *)&state,
         AMD64_THREAD_STATE_COUNT) == KERN_SUCCESS, "bootstrap registers");
     thread_doswapin(thread);
@@ -83,18 +88,24 @@ _Noreturn void amd64_bootstrap_start(void)
     require(ipc_mqueue_receive(&status->ip_messages, MACH_RCV_TIMEOUT,
         sizeof(mach_msg_header_t), 20000, FALSE, 0, &message, &sequence)
         == MACH_MSG_SUCCESS, "bootstrap service startup timeout");
-    if (message != IKM_NULL && message->ikm_header.msgh_id != 6701) {
+    if (message != IKM_NULL && message->ikm_header.msgh_id != 6701 &&
+        message->ikm_header.msgh_id != 6702) {
         amd64_console_puts("Mach bootstrap: service status id=");
         amd64_console_hex(message->ikm_header.msgh_id);
         amd64_console_puts("\r\n");
     }
-    require(message != IKM_NULL && message->ikm_header.msgh_id == 6701,
+    require(message != IKM_NULL && (message->ikm_header.msgh_id == 6701 ||
+        message->ikm_header.msgh_id == 6702),
         "bootstrap service/client handshake");
+    boolean_t ata_present = message->ikm_header.msgh_id == 6702;
     ipc_kmsg_destroy(message);
     amd64_console_puts("Mach bootstrap: userspace child / inline right RPC / service handshake PASS\r\n");
     amd64_console_puts("Mach exception: original userspace MIG / UD / LP64 PF / INT3 / state recovery / dead-name PASS\r\n");
     amd64_console_puts("Mach pager: original MIG init / ready / data request / OOL supply / CPL3 demand / terminate PASS\r\n");
     amd64_console_puts("Mach pager: external dirty return / lock completion / refault / private COW PASS\r\n");
+    amd64_console_puts("Mach device: original MIG master / open / inband / OOL / queued read / resident map / no-senders / close PASS\r\n");
+    amd64_console_puts(ata_present ? "Mach device: ATA PIO fixture read / read-only PASS\r\n" :
+        "Mach device: ATA fixture absent (SKIP)\r\n");
     amd64_default_pager_roundtrip();
     imq_lock(&status->ip_messages);
     require(ipc_mqueue_receive(&status->ip_messages, MACH_RCV_TIMEOUT,

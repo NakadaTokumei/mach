@@ -32,7 +32,7 @@ mach_msg_trap:
     movq %rdx, 88(%rsp)
     movq %rax, 112(%rsp)
     movq %rsp, %rdi
-    movabsq $0x40004000, %rax
+    movabsq $0x40006000, %rax
     call *(%rax)
     addq $176, %rsp
 #else

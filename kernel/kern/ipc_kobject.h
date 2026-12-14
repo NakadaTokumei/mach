@@ -100,6 +100,7 @@ typedef unsigned int ipc_kobject_type_t;
 #define	IKOT_XMM_OBJECT		14
 #define	IKOT_XMM_KERNEL		15
 #define	IKOT_XMM_REPLY		16
+#define IKOT_DEVICE_PAGER       17
 
 /*
  *	Define types of kernel objects that use page lists instead

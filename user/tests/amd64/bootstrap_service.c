@@ -9,6 +9,8 @@
 #include <mach/thread_status.h>
 
 extern void _start(void);
+extern unsigned int device_rpc_check(mach_port_t);
+extern unsigned int ata_rpc_check(mach_port_t, boolean_t *);
 extern unsigned int exception_rpc_check(mach_port_t receive);
 extern unsigned int pager_rpc_check(mach_port_t receive);
 extern unsigned int default_pager_start(mach_port_t host_priv);
@@ -76,7 +78,7 @@ static _Noreturn void child_main(void)
 }
 
 static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
-    mach_port_t report)
+    mach_port_t report, mach_port_t device_master)
 {
     mach_port_t task = mach_task_self(), bootstrap, child, thread;
     mach_port_type_t type;
@@ -88,7 +90,7 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
      * only the bootstrap special port, not the privileged host name. */
     if (task_create(task, TRUE, &child) || thread_create(child, &thread)) fail(report, 3);
     struct amd64_thread_state state = { .rip = (natural_t)_start,
-        .rsp = 0x4000c000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202, .rdi = 1 };
+        .rsp = 0x4000d000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202, .rdi = 1 };
     if (thread_set_state(thread, AMD64_THREAD_STATE, (thread_state_t)&state,
         AMD64_THREAD_STATE_COUNT) || thread_resume(thread)) fail(report, 4);
     struct right_message msg = {0};
@@ -114,9 +116,14 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
     if (exception_step) fail(report, 100 + exception_step);
     unsigned int pager_step = pager_rpc_check(receive);
     if (pager_step) fail(report, 200 + pager_step);
+    unsigned int device_step = device_rpc_check(device_master);
+    if (device_step) fail(report, 400 + device_step);
+    boolean_t ata_present;
+    unsigned int ata_step = ata_rpc_check(device_master, &ata_present);
+    if (ata_step) fail(report, 450 + ata_step);
     unsigned int dmm_step = default_pager_start(host_priv);
     if (dmm_step) fail(report, 300 + dmm_step);
-    if (send_header(report, 6701, MACH_MSG_TYPE_COPY_SEND)) park();
+    if (send_header(report, ata_present ? 6702 : 6701, MACH_MSG_TYPE_COPY_SEND)) park();
     dmm_step = default_pager_check();
     if (dmm_step) fail(report, 300 + dmm_step);
     if (default_pager_join(receive)) fail(report, 312);
@@ -125,10 +132,10 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
 }
 
 _Noreturn void bootstrap_main(unsigned long role, mach_port_t receive,
-    mach_port_t host_priv, mach_port_t report)
+    mach_port_t host_priv, mach_port_t report, mach_port_t device_master)
 {
     mig_init(0);
     if (role == 1) child_main();
     if (role == 2) pager_child_main();
-    server_main(receive, host_priv, report);
+    server_main(receive, host_priv, report, device_master);
 }

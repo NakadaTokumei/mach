@@ -27,7 +27,7 @@ static int unsupported_rpc(mach_port_t task, mach_port_t reply, mach_msg_id_t id
 static int ool_client_check(mach_port_t task)
 {
     const vm_size_t page = 4096;
-    vm_address_t source = 0x40006000;
+    vm_address_t source = 0x40007000;
     mach_port_t channel = mach_reply_port();
     if (vm_allocate(task, &source, page, FALSE)) return 71;
     mach_msg_header_t seed = {0};
@@ -166,7 +166,7 @@ static int ipc_failure_check(mach_port_t task)
     if (mach_port_deallocate(task, m.right)) return 110;
     /* Header fits, but body crosses into the unmapped guard page. The
      * dequeued message must be destroyed before any right is published. */
-    vm_address_t page = 0x40006000UL;
+    vm_address_t page = 0x40007000UL;
     if (vm_allocate(task, &page, 4096, FALSE)) return 127;
     m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
     m.head.msgh_remote_port = channel;
@@ -275,6 +275,9 @@ static int notification_check(mach_port_t task)
 static volatile unsigned long elf_bss_probe;
 static volatile unsigned long elf_data_probe = 0x6d616368454c4636UL;
 
+extern unsigned int device_rpc_check(mach_port_t);
+extern mach_port_t rpc_device_master;
+
 int port_rpc_main(void)
 {
     if (elf_bss_probe || elf_data_probe != 0x6d616368454c4636UL) return 24;
@@ -311,8 +314,8 @@ int port_rpc_main(void)
     count = THREAD_BASIC_INFO_COUNT;
     if (thread_info(thread, THREAD_BASIC_INFO, (thread_info_t)&thi, &count) ||
         count != THREAD_BASIC_INFO_COUNT || thi.run_state != TH_STATE_RUNNING) return 12;
-    vm_address_t addr = 0x40006000;
-    if (vm_allocate(task, &addr, 4096, FALSE) || addr != 0x40006000) return 13;
+    vm_address_t addr = 0x40007000;
+    if (vm_allocate(task, &addr, 4096, FALSE) || addr != 0x40007000) return 13;
     /* Receive into a nonresident page: the kernel copyout must resolve it. */
     mach_msg_header_t msg = {0};
     reply = mig_get_reply_port();
@@ -350,7 +353,7 @@ int port_rpc_main(void)
         task_get_bootstrap_port(child, &inherited) || inherited != bootstrap) return 34;
     if (thread_create(child, &child_thread) || !MACH_PORT_VALID(child_thread)) return 35;
     if (thread_resume(child_thread) != KERN_INVALID_ARGUMENT) return 36;
-    struct amd64_thread_state state = { .rip = 0x40000000, .rsp = 0x4000c000,
+    struct amd64_thread_state state = { .rip = 0x40000000, .rsp = 0x4000d000,
         .cs = 0x23, .ss = 0x1b, .rflags = 0x202 }, readback = {0};
     if (thread_set_state(child_thread, AMD64_THREAD_STATE, (thread_state_t)&state,
         AMD64_THREAD_STATE_COUNT)) return 37;
@@ -427,6 +430,10 @@ int port_rpc_main(void)
     if (disposition_result) return disposition_result;
     int notification_result = notification_check(task);
     if (notification_result) return notification_result;
+    /* The loader installs a capability in the reserved second data word. */
+    unsigned int device_step = device_rpc_check(rpc_device_master);
+    if (device_step) return 180 + device_step;
+    if (mach_port_deallocate(task, rpc_device_master)) return 198;
     if (mach_port_deallocate(task, thread)) return 22;
     mig_dealloc_reply_port(mig_get_reply_port());
     return 0;

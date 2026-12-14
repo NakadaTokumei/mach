@@ -184,6 +184,7 @@
 #include <ipc/ipc_port.h>
 #include <kern/ipc_kobject.h>
 #include <ipc/ipc_space.h>
+#include <device/dev_pager_resident.h>
 #endif
 #include <vm/vm_fault.h>
 #include <vm/vm_map.h>
@@ -466,6 +467,22 @@ kern_return_t vm_map(
 		    offset > 16 * PAGE_SIZE || size > 16 * PAGE_SIZE - offset ||
 		    inheritance != VM_INHERIT_NONE)
 			return KERN_INVALID_ARGUMENT;
+        /* Kernel resident device capabilities have their own strict
+         * validation and object-reference path, never vm_object_enter. */
+        if (ip_kotype(memory_object) == IKOT_DEVICE_PAGER) {
+            vm_object_t resident;
+            result = device_pager_reference(memory_object, offset, size,
+                max_protection, copy, inheritance, &resident);
+            object = resident;
+            if (result != KERN_SUCCESS)
+                return result;
+            *address = trunc_page(*address);
+            result = vm_map_enter(target_map, address, size, mask, anywhere,
+                object, offset, FALSE, cur_protection, max_protection, inheritance);
+            if (result != KERN_SUCCESS)
+                vm_object_deallocate(object);
+            return result;
+        }
 		ip_lock(memory_object);
 		valid = ip_active(memory_object) && memory_object->ip_receiver_name &&
 		    memory_object->ip_receiver != ipc_space_kernel &&

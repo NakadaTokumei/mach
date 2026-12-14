@@ -37,7 +37,7 @@ KERNEL_EXTRA_CFLAGS += -DAMD64_VM_NATIVE_TEST
 endif
 
 ifeq ($(VM_BOOT_PORT_MIG),0)
-KERNEL_EXCLUDED += mach_port_server.o mach_boot_server.o
+KERNEL_EXCLUDED += mach_port_server.o mach_boot_server.o device_server.o
 endif
 
 # Linux model substitutes privileged hardware and the boot entry only.

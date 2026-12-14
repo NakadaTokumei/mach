@@ -56,5 +56,6 @@
  *	Master privileged port for this host's device service
  */
 extern ipc_port_t	master_device_port;
+extern void device_service_create(void);
 
 #endif	_DEVICE_DEVICE_PORT_H_

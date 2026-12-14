@@ -113,10 +113,16 @@ device_service_create()
 
 	ds_init();
 	dev_lookup_init();
+#ifdef AMD64_IPC_BOOT
+    extern void amd64_device_init(void);
+    amd64_device_init();
+#endif
+#ifndef AMD64_IPC_BOOT
 	net_io_init();
 	device_pager_init();
 	chario_init();
 
-	(void) kernel_thread(kernel_task, io_done_thread, 0);
 	(void) kernel_thread(kernel_task, net_thread, 0);
+#endif
+	(void) kernel_thread(kernel_task, io_done_thread, 0);
 }

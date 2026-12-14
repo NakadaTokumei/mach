@@ -1736,6 +1736,19 @@ kern_return_t vm_map_inherit(map, start, end, new_inheritance)
 	else
 		entry = temp_entry->vme_next;
 
+#ifdef AMD64_USER_TRAPS
+    if (new_inheritance != VM_INHERIT_NONE) {
+        for (temp_entry = entry; temp_entry != vm_map_to_entry(map) &&
+             temp_entry->vme_start < end; temp_entry = temp_entry->vme_next) {
+            if (!temp_entry->is_sub_map &&
+                temp_entry->object.vm_object != VM_OBJECT_NULL &&
+                temp_entry->object.vm_object->device_resident) {
+                vm_map_unlock(map);
+                return KERN_PROTECTION_FAILURE;
+            }
+        }
+    }
+#endif
 	while ((entry != vm_map_to_entry(map)) && (entry->vme_start < end)) {
 		vm_map_clip_end(map, entry, end);
 
@@ -3680,6 +3693,10 @@ kern_return_t vm_map_copyin(src_map, src_addr, len, src_destroy, copy_result)
 
 		src_size = src_entry->vme_end - src_start;
 		src_object = src_entry->object.vm_object;
+#ifdef AMD64_USER_TRAPS
+        if (src_object != VM_OBJECT_NULL && src_object->device_resident)
+            RETURN(KERN_PROTECTION_FAILURE);
+#endif
 		src_offset = src_entry->offset;
 		was_wired = (src_entry->wired_count != 0);
 
@@ -4129,6 +4146,12 @@ do_map_lookup:
 			src_size = src_end - src_start;
 
 		src_object = src_entry->object.vm_object;
+#ifdef AMD64_USER_TRAPS
+        if (src_object != VM_OBJECT_NULL && src_object->device_resident) {
+            result = KERN_PROTECTION_FAILURE;
+            goto error;
+        }
+#endif
 		src_offset = src_entry->offset +
 				(src_start - src_entry->vme_start);
 

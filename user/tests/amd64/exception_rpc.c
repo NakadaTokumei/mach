@@ -78,7 +78,7 @@ unsigned int exception_rpc_check(mach_port_t receive)
             notify, MACH_MSG_TYPE_MAKE_SEND_ONCE, &previous) || previous != MACH_PORT_NULL)
         return 2;
     struct amd64_thread_state state = { .rip = (natural_t)exception_probe_start,
-        .rsp = 0x4000c000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202 };
+        .rsp = 0x4000d000UL, .cs = 0x23, .ss = 0x1b, .rflags = 0x202 };
     if (thread_set_state(worker, AMD64_THREAD_STATE, (thread_state_t)&state,
         AMD64_THREAD_STATE_COUNT) || thread_resume(worker)) return 3;
     for (unsigned int i = 0; i < 4; ++i) {

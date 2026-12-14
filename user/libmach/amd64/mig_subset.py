@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 
 profiles = {
+    'device': {'device_open', 'device_close', 'device_write_inband',
+               'device_read_inband', 'device_get_status', 'device_read', 'device_write', 'device_map'},
     'mach': {'task_info', 'thread_info', 'vm_allocate', 'vm_deallocate', 'vm_protect',
              'task_create', 'task_terminate', 'task_get_special_port',
              'task_set_special_port', 'thread_create', 'thread_terminate',
