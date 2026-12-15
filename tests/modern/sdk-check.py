@@ -19,4 +19,11 @@ phoff = struct.unpack_from('<Q', elf, 32)[0]
 phsize, phnum = struct.unpack_from('<HH', elf, 54)
 assert not any(struct.unpack_from('<I', elf, phoff + i * phsize)[0] in (2, 3)
                for i in range(phnum))
-print(f'Mach SDK: {len(headers)} public headers / static AMD64 client / no source-tree includes PASS (link only)')
+ph = [struct.unpack_from('<IIQQQQQQ', elf, phoff + i * phsize) for i in range(phnum)]
+assert len([p for p in ph if p[0] == 1]) == 2
+assert not any(p[0] == 1 and p[1] & 3 == 3 for p in ph)
+tls = [p for p in ph if p[0] == 7]
+assert len(tls) == 1 and 0 < tls[0][5] < tls[0][6]
+for path in ('lib/crt0.o', 'lib/libcrt.a', 'lib/libthreads.a', 'lib/mach-static.ld', 'include/cthreads.h', 'lib/libmach_sa.a', 'include/mach_sa.h', 'include/setjmp.h', 'lib/libloader.a', 'include/mach_loader.h'):
+    assert (sdk / path).is_file() and not (sdk / path).is_symlink()
+print(f'Mach SDK: {len(headers)} public headers / static AMD64 CRT/TLS client / no source-tree includes PASS (link only)')

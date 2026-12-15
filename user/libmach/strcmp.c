@@ -46,17 +46,10 @@
  */
 
 int
-strcmp(s1,s2)
-register unsigned char *s1, *s2;
+strcmp(const char *s1, const char *s2)
 {
-register unsigned int a, b;
-
-
-
-	while ( (a = *s1++), (b = *s2++), a && b) {
-		if (a != b)
-			return (a-b);
-	}
-
-	return a-b;
+    const unsigned char *a = (const unsigned char *)s1;
+    const unsigned char *b = (const unsigned char *)s2;
+    while (*a && *a == *b) { ++a; ++b; }
+    return (int)*a - (int)*b;
 }

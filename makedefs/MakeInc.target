@@ -1,5 +1,5 @@
 # Target object and static library rules. Each include describes one source
-# directory and at most one archive; no implicit global source search.
+# directory and zero or more archives; no implicit global source search.
 TARGET_MODULE_C := $(addprefix $(OBJDIR)/,$(C_OFILES))
 TARGET_MODULE_S := $(addprefix $(OBJDIR)/,$(S_OFILES))
 TARGET_MODULE_OBJS := $(TARGET_MODULE_C) $(TARGET_MODULE_S)
@@ -20,21 +20,22 @@ $(TARGET_MODULE_S): $(OBJDIR)/%.o: $(SRCDIR)/%.S $(TARGET_MODULE_RULES)
 endif
 
 ifneq ($(strip $(LIBRARIES)),)
-ifneq ($(word 2,$(LIBRARIES)),)
-$(error Declare one target LIBRARIES entry per include)
-endif
-TARGET_LIBRARY := $(OBJDIR)/$(LIBRARIES)
-TARGET_LIBRARY_OBJS := $(addprefix $(OBJDIR)/,$($(LIBRARIES)_OFILES))
+TARGET_LIBRARIES := $(addprefix $(OBJDIR)/,$(LIBRARIES))
 
+# Snapshot each module's ODE archive lists before another include can reuse
+# a library basename. Secondary expansion selects only this archive's objects.
+$(TARGET_LIBRARIES): private archive_members := $(foreach lib,$(LIBRARIES),$(addprefix $(lib)/,$($(lib)_OFILES)))
+archive-objects = $(patsubst $(@F)/%,$(@D)/%,$(filter $(@F)/%,$(archive_members)))
+.SECONDEXPANSION:
 # Replace, rather than update, the archive to discard obsolete members.
-$(TARGET_LIBRARY): $(TARGET_LIBRARY_OBJS) $(TARGET_MODULE_RULES) $(ARCHIVE_DEPS)
+$(TARGET_LIBRARIES): $$(archive-objects) $(TARGET_MODULE_RULES) $(ARCHIVE_DEPS)
 	mkdir -p $(@D)
 	rm -f $@.tmp
 	$(TARGET_AR) rcs $@.tmp $(filter %.o,$^)
 	mv $@.tmp $@
 
 .PHONY: $(call dir-target,$(SRCDIR))
-$(call dir-target,$(SRCDIR)): $(TARGET_LIBRARY)
+$(call dir-target,$(SRCDIR)): $(TARGET_LIBRARIES)
 endif
 
 -include $(TARGET_MODULE_OBJS:.o=.d)

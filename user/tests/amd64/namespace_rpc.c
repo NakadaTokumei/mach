@@ -5,6 +5,7 @@
 #include <mach/task_special_ports.h>
 #include <mach/thread_status.h>
 #include <mach/machine/bootstrap_layout.h>
+#include <mach/machine/startup.h>
 #include <mach/notify.h>
 #include <mach/mig_errors.h>
 #include <mach/bootstrap.h>
@@ -82,7 +83,7 @@ unsigned int namespace_rpc_check(mach_port_t public_port, mach_port_t server_tas
             &service, &disposition) || disposition != MACH_MSG_TYPE_PORT_SEND ||
         bootstrap_register(name, service) ||
         bootstrap_register(name, service) != KERN_NAME_EXISTS) return 4;
-    if (bootstrap_launch_task(server_task, BOOT_SERVER_ENTRY, BOOT_SERVER_TOP, receive, &thread)) return 5;
+    if (bootstrap_launch_task(server_task, BOOT_SERVER_ENTRY, BOOT_SERVER_TOP - MACH_STARTUP_STACK_SIZE, receive, &thread)) return 5;
     if (dispatch_one(public_port, 1000000) || dispatch_one(public_port, 6800) ||
         dispatch_one(public_port, 6800)) return 6;
     mach_port_t reply = mach_reply_port();

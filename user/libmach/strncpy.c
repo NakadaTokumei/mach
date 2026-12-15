@@ -42,17 +42,12 @@
  *	to the "to" string.
  */
 
+#include <stddef.h>
 char *
-strncpy(to, from, count)
-    register char *to, *from;
-    register int count;
+strncpy(char *to, const char *from, size_t count)
 {
-    register char *ret = to;
-
-    while (count-- > 0 && (*to++ = *from++));
-
-    while (count-- > 0) 
-	*to++ = '\0';
-
+    char *ret = to;
+    while (count && *from) { *to++ = *from++; --count; }
+    while (count) { *to++ = '\0'; --count; }
     return ret;
 }

@@ -98,6 +98,15 @@
 #ifndef _SETJMP_H_PROCESSED_
 #define _SETJMP_H_PROCESSED_ 1
 
+#ifdef AMD64_USER_LIBMACH
+/* Eight saved integer words plus the MXCSR/x87 control word. */
+typedef unsigned long jmp_buf[9];
+int setjmp(jmp_buf) __attribute__((returns_twice));
+int _setjmp(jmp_buf) __attribute__((returns_twice));
+_Noreturn void longjmp(jmp_buf, int);
+_Noreturn void _longjmp(jmp_buf, int);
+#else
+
 #ifdef multimax
 typedef int jmp_buf[10];
 #endif /* multimax */
@@ -179,4 +188,5 @@ extern void _longjmp (jmp_buf, int);
 #pragma unknown_control_flow(sigsetjmp, setjmp, _setjmp)
 #endif /* defined(sun4) && !defined(__GNUC__) */
 
+#endif /* AMD64_USER_LIBMACH */
 #endif /* _SETJMP_H_PROCESSED_ */

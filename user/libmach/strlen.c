@@ -39,14 +39,11 @@
  *	the terminating null character.
  */
 
-int
-strlen(string)
-    register char *string;
+#include <stddef.h>
+size_t
+strlen(const char *string)
 {
-register char *ret = string;
-
-    while (*string++);
-
-    return string - 1 - ret;
-
+    const char *ret = string;
+    while (*string) ++string;
+    return (size_t)(string - ret);
 }

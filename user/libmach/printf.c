@@ -41,6 +41,53 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+#include "sa_internal.h"
+#include <device/device.h>
+
+/* Borrow an already-open writable device send right. No privilege lookup. */
+static mach_port_t console_port;
+void mach_sa_set_console(mach_port_t port)
+{
+    __atomic_store_n(&console_port, port, __ATOMIC_RELEASE);
+}
+struct printf_state { mach_port_t port; char buf[128]; unsigned int used; };
+static int flush(struct printf_state *s)
+{
+    unsigned int offset = 0;
+    while (offset < s->used) {
+        int written = 0;
+        unsigned int left = s->used - offset;
+        if (device_write_inband(s->port, D_WRITE, 0, s->buf + offset, left, &written) != D_SUCCESS ||
+            written <= 0 || (unsigned int)written > left) return -1;
+        offset += (unsigned int)written;
+    }
+    s->used = 0;
+    return 0;
+}
+static int putchar_sink(void *arg, char c)
+{
+    struct printf_state *s = arg;
+    s->buf[s->used++] = c;
+    return s->used == sizeof(s->buf) ? flush(s) : 0;
+}
+int vprintf(const char *fmt, va_list ap)
+{
+    struct printf_state s = { .port = __atomic_load_n(&console_port, __ATOMIC_ACQUIRE) };
+    if (!MACH_PORT_VALID(s.port)) return -1;
+    va_list copy; va_copy(copy, ap);
+    int n = _doprnt(fmt, copy, putchar_sink, &s);
+    va_end(copy);
+    return n < 0 || flush(&s) ? -1 : n;
+}
+int printf(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    int n = vprintf(fmt, ap); va_end(ap); return n;
+}
+
+#else /* historical standalone implementation */
 #include <mach.h>
 #include <device/device.h>
 #include <varargs.h>
@@ -190,3 +237,5 @@ safe_gets(str, maxlen)
 	    }
 	}
 }
+
+#endif /* AMD64_USER_LIBMACH */

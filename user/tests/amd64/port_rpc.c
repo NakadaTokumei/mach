@@ -27,7 +27,7 @@ static int unsupported_rpc(mach_port_t task, mach_port_t reply, mach_msg_id_t id
 static int ool_client_check(mach_port_t task)
 {
     const vm_size_t page = 4096;
-    vm_address_t source = 0x40007000;
+    vm_address_t source = 0x40009000;
     mach_port_t channel = mach_reply_port();
     if (vm_allocate(task, &source, page, FALSE)) return 71;
     mach_msg_header_t seed = {0};
@@ -63,6 +63,97 @@ static int ool_client_check(mach_port_t task)
     if (vm_deallocate(task, m.address, page) || vm_deallocate(task, source, page) ||
         mach_port_destroy(task, channel)) return 76;
     return 0;
+}
+
+/* Original VM RPCs, exercised through the real native trap bridge too.
+ * Send the readback page as a Mach message: the kernel resolves any demand
+ * fault, so the native model need not directly touch a lazy host mapping. */
+static int remote_vm_check(mach_port_t task, mach_port_t child) {
+  const vm_size_t page_size = 4096;
+  vm_offset_t source = 0;
+  vm_offset_t target = 0;
+  vm_offset_t copy = 0;
+  mach_msg_type_number_t count = 0;
+  mach_port_t channel = mach_reply_port();
+  mach_msg_header_t msg = {0};
+  if (!MACH_PORT_VALID(channel) ||
+      vm_allocate(task, &source, page_size, TRUE) ||
+      vm_allocate(child, &target, page_size, TRUE)) {
+    return 240;
+  }
+  msg.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
+  msg.msgh_remote_port = channel;
+  msg.msgh_size = sizeof(msg);
+  msg.msgh_id = 6841;
+  if (mach_msg(&msg, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0) ||
+      mach_msg((mach_msg_header_t *)source, MACH_RCV_MSG, 0, sizeof(msg),
+               channel, 0, 0)) {
+    return 241;
+  }
+
+  /* The source is now resident and contains a valid local send header. */
+  *(mach_msg_header_t *)source = msg;
+  kern_return_t kr = vm_write(child, target, source, page_size);
+  if (kr != KERN_SUCCESS) {
+    return 0x72000000U | ((unsigned)kr & 0x0fffffff);
+  }
+
+  /* Modify the staging page through copyout after the first copy. */
+  msg.msgh_id = 6842;
+  if (mach_msg(&msg, MACH_SEND_MSG, sizeof(msg), 0, 0, 0, 0) ||
+      mach_msg((mach_msg_header_t *)source, MACH_RCV_MSG, 0, sizeof(msg),
+               channel, 0, 0)) {
+    return 243;
+  }
+  if (vm_read(child, target, page_size, &copy, &count) || count != page_size) {
+    return 244;
+  }
+  if (mach_msg((mach_msg_header_t *)copy, MACH_SEND_MSG, sizeof(msg),
+               0, 0, 0, 0) ||
+      mach_msg(&msg, MACH_RCV_MSG, 0, sizeof(msg), channel, 0, 0) ||
+      msg.msgh_id != 6841) {
+    return 245;
+  }
+  if (vm_deallocate(task, copy, count)) {
+    return 246;
+  }
+
+  /* Malformed sends can consume the header's send-once right. Discard the
+   * reply port (and any send-once notification) before the next RPC. */
+  kr = vm_write(child, target, source + 1, page_size);
+  if (kr != MACH_SEND_INVALID_TYPE) {
+    return 0x81000000U | ((unsigned)kr & 0xffffff);
+  }
+  mig_dealloc_reply_port(mig_get_reply_port());
+  kr = vm_write(child, target, source, page_size - 1);
+  if (kr != MACH_SEND_INVALID_TYPE) {
+    return 0x82000000U | ((unsigned)kr & 0xffffff);
+  }
+  mig_dealloc_reply_port(mig_get_reply_port());
+  kr = vm_write(child, target + 1, source, page_size);
+  if (kr != KERN_INVALID_ARGUMENT) {
+    return 0x83000000U | ((unsigned)kr & 0xffffff);
+  }
+
+  const vm_prot_t rx = VM_PROT_READ | VM_PROT_EXECUTE;
+  const vm_prot_t rw = VM_PROT_READ | VM_PROT_WRITE;
+  if (vm_protect(child, target, page_size, FALSE, rx) ||
+      vm_protect(child, target, page_size, TRUE, rx) ||
+      vm_write(child, target, source, page_size) != KERN_PROTECTION_FAILURE ||
+      vm_protect(child, target, page_size, FALSE, rw) !=
+          KERN_PROTECTION_FAILURE) {
+    return 247;
+  }
+  if (vm_read(child, target, page_size - 1, &copy, &count) !=
+      KERN_INVALID_ARGUMENT) {
+    return 248;
+  }
+  if (vm_deallocate(task, source, page_size) ||
+      vm_deallocate(child, target, page_size) ||
+      mach_port_destroy(task, channel)) {
+    return 249;
+  }
+  return 0;
 }
 
 /* Public C ABI coverage for the new OOL paths. Unlike the aligned COW
@@ -166,7 +257,7 @@ static int ipc_failure_check(mach_port_t task)
     if (mach_port_deallocate(task, m.right)) return 110;
     /* Header fits, but body crosses into the unmapped guard page. The
      * dequeued message must be destroyed before any right is published. */
-    vm_address_t page = 0x40007000UL;
+    vm_address_t page = 0x40009000UL;
     if (vm_allocate(task, &page, 4096, FALSE)) return 127;
     m.head.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_MAKE_SEND, 0);
     m.head.msgh_remote_port = channel;
@@ -316,8 +407,8 @@ __attribute__((minsize)) int port_rpc_main(void)
     count = THREAD_BASIC_INFO_COUNT;
     if (thread_info(thread, THREAD_BASIC_INFO, (thread_info_t)&thi, &count) ||
         count != THREAD_BASIC_INFO_COUNT || thi.run_state != TH_STATE_RUNNING) return 12;
-    vm_address_t addr = 0x40007000;
-    if (vm_allocate(task, &addr, 4096, FALSE) || addr != 0x40007000) return 13;
+    vm_address_t addr = 0x40009000;
+    if (vm_allocate(task, &addr, 4096, FALSE) || addr != 0x40009000) return 13;
     /* Receive into a nonresident page: the kernel copyout must resolve it. */
     mach_msg_header_t msg = {0};
     reply = mig_get_reply_port();
@@ -355,7 +446,7 @@ __attribute__((minsize)) int port_rpc_main(void)
         task_get_bootstrap_port(child, &inherited) || inherited != bootstrap) return 34;
     if (thread_create(child, &child_thread) || !MACH_PORT_VALID(child_thread)) return 35;
     if (thread_resume(child_thread) != KERN_INVALID_ARGUMENT) return 36;
-    struct amd64_thread_state state = { .rip = 0x40000000, .rsp = 0x4000d000,
+    struct amd64_thread_state state = { .rip = 0x40000000, .rsp = 0x4000f000,
         .cs = 0x23, .ss = 0x1b, .rflags = 0x202 }, readback = {0};
     if (thread_set_state(child_thread, AMD64_THREAD_STATE, (thread_state_t)&state,
         AMD64_THREAD_STATE_COUNT)) return 37;
@@ -377,11 +468,11 @@ __attribute__((minsize)) int port_rpc_main(void)
             AMD64_FLOAT_STATE_COUNT) || thread_get_state(child_thread, AMD64_FLOAT_STATE,
             (thread_state_t)&fp, &count) || fp.xmm[15][0] != 0x5a) return 172;
         mach_port_t self_thread = mach_thread_self();
-        struct amd64_tls_state tls = { 0x40006000 };
+        struct amd64_tls_state tls = { 0x40008000 };
         count = AMD64_TLS_STATE_COUNT;
         if (thread_set_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, count) ||
             thread_get_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, &count) ||
-            tls.fs_base != 0x40006000) return 173;
+            tls.fs_base != 0x40008000) return 173;
         tls.fs_base = 0;
         if (thread_set_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, count) ||
             mach_port_deallocate(task, self_thread)) return 174;
@@ -430,7 +521,7 @@ __attribute__((minsize)) int port_rpc_main(void)
          * receive right. A denied registration must preserve the send uref. */
         mach_port_t host = mach_host_self(), manager = send;
         kern_return_t kr = vm_set_default_memory_manager(host, &manager);
-        if (kr != KERN_INVALID_HOST) return 0x60000000 | (unsigned)kr;
+        if (kr != KERN_INVALID_HOST) return 0x80000000 | (unsigned)kr;
         if (manager != send ||
             mach_port_get_refs(task, send, MACH_PORT_RIGHT_SEND, &refs) || refs != 1 ||
             mach_port_deallocate(task, host) || mach_port_deallocate(task, send) ||
@@ -439,6 +530,10 @@ __attribute__((minsize)) int port_rpc_main(void)
             mach_port_insert_right(task, local, local, MACH_MSG_TYPE_MAKE_SEND) ||
             mach_port_get_refs(task, local, MACH_PORT_RIGHT_SEND, &refs) || refs != 1 ||
             mach_port_destroy(task, local)) return 161;
+    }
+    int vm_result = remote_vm_check(task, child);
+    if (vm_result) {
+        return vm_result;
     }
     if (thread_terminate(child_thread) || task_terminate(child)) return 39;
     if (mach_port_deallocate(task, child_thread) || mach_port_deallocate(task, child)) return 40;

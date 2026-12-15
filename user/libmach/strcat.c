@@ -40,14 +40,10 @@
  */
 
 char *
-strcat(s, add)
-register char *s, *add;
+strcat(char *s, const char *add)
 {
-register char *ret = s;
-
-	while(*s) s++;
-
-	while(*s++ = *add++) ;
-
-	return ret;
+    char *ret = s;
+    while (*s) ++s;
+    while ((*s++ = *add++)) {}
+    return ret;
 }

@@ -99,6 +99,26 @@ def main():
         require(sdk, "user-sdk check-libmach-server check-mach-sdk")
         exclude(sdk, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
 
+        crt = plan(out, "ARCH=amd64", "user-crt", "check-mach-crt", "user-sdk")
+        assert crt.count(f"-C {conf} -f Makefile.internal") == 1, crt
+        require(crt, "user-crt check-mach-crt user-sdk")
+        exclude(crt, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+
+        threads = plan(out, "ARCH=amd64", "user-threads", "check-mach-threads", "user-sdk")
+        assert threads.count(f"-C {conf} -f Makefile.internal") == 1, threads
+        require(threads, "user-threads check-mach-threads user-sdk")
+        exclude(threads, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+
+        sa = plan(out, "ARCH=amd64", "user-libmach-sa", "check-mach-sa", "user-sdk")
+        assert sa.count(f"-C {conf} -f Makefile.internal") == 1, sa
+        require(sa, "user-libmach-sa check-mach-sa user-sdk")
+        exclude(sa, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+
+        loader = plan(out, "ARCH=amd64", "user-loader", "check-mach-loader", "user-sdk")
+        assert loader.count(f"-C {conf} -f Makefile.internal") == 1, loader
+        require(loader, "user-loader check-mach-loader user-sdk")
+        exclude(loader, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+
         core = plan(out, "ARCH=amd64", "check-core")
         require(core, "/mach-amd64-probe.elf", "/mach-objects/", "makeboot.py")
         exclude(core, "bison -d", "flex -o", "-f Makefile.internal", "qemu-system")

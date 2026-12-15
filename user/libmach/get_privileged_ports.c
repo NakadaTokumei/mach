@@ -36,6 +36,28 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+#include <mach.h>
+#include <mach/bootstrap.h>
+#include <mach/task_special_ports.h>
+/* Use the original bootstrap MIG interface, not the obsolete magic ID. */
+kern_return_t get_privileged_ports(mach_port_t *host, mach_port_t *device)
+{
+    if (!host || !device || host == device) return KERN_INVALID_ARGUMENT;
+    *host = *device = MACH_PORT_NULL;
+    kern_return_t kr = mach_init();
+    if (kr) return kr;
+    mach_port_t task = mach_task_self(), boot;
+    kr = task_get_bootstrap_port(task, &boot);
+    if (kr) return kr;
+    if (!MACH_PORT_VALID(boot)) return KERN_INVALID_CAPABILITY;
+    kr = bootstrap_privileged_ports(boot, host, device);
+    (void)mach_port_deallocate(task, boot);
+    return kr;
+}
+
+#else /* historical standalone implementation */
 #include <mach.h>
 #include <mach/message.h>
 
@@ -99,3 +121,5 @@ get_privileged_ports(privileged_host_port, device_server_port)
 	*device_server_port = msg.port_2;
 	return KERN_SUCCESS;
 }
+
+#endif /* AMD64_USER_LIBMACH */

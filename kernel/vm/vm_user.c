@@ -369,6 +369,16 @@ kern_return_t vm_read(map, address, size, data, data_size)
 	if (map == VM_MAP_NULL)
 		return(KERN_INVALID_ARGUMENT);
 
+#if defined(amd64)
+	/* The original MIG long-form byte count is 32 bits, even on LP64.
+	 * Export one page per RPC in the audited AMD64 bring-up subset. */
+	if (((address | size) & (PAGE_SIZE - 1)) || size != PAGE_SIZE ||
+	    address < VM_MIN_ADDRESS || address >= VM_MAX_ADDRESS ||
+	    size > VM_MAX_ADDRESS - address) {
+		return KERN_INVALID_ARGUMENT;
+	}
+#endif
+
 	if ((error = vm_map_copyin(map,
 				address,
 				size,
@@ -388,6 +398,14 @@ kern_return_t vm_write(map, address, data, size)
 {
 	if (map == VM_MAP_NULL)
 		return KERN_INVALID_ARGUMENT;
+
+#if defined(amd64)
+	/* A single complete page makes failure ownership unambiguous. */
+	if ((address & (PAGE_SIZE - 1)) || size != PAGE_SIZE ||
+	    address < VM_MIN_ADDRESS || address > VM_MAX_ADDRESS - PAGE_SIZE) {
+		return KERN_INVALID_ARGUMENT;
+	}
+#endif
 
 	return vm_map_copy_overwrite(map, address, (vm_map_copy_t) data,
 				     FALSE /* interruptible XXX */);

@@ -81,6 +81,8 @@ static _Noreturn void child_main(void)
     park();
 }
 
+extern unsigned int loader_rpc_check(void);
+
 static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
     mach_port_t report, mach_port_t device_master, mach_port_t server_task,
     mach_port_t pager_task, mach_port_t exception_task)
@@ -138,6 +140,10 @@ static _Noreturn void server_main(mach_port_t receive, mach_port_t host_priv,
     if (bootstrap_namespace_init(receive, host_priv, device_master)) fail(report, 500);
     unsigned int namespace_step = namespace_rpc_check(receive, server_task);
     if (namespace_step) fail(report, 500 + namespace_step);
+    unsigned int loader_step = loader_rpc_check();
+    if (loader_step) {
+        fail(report, 700 + loader_step);
+    }
     mach_port_t service_set;
     if (mach_port_allocate(task, MACH_PORT_RIGHT_PORT_SET, &service_set) ||
         mach_port_move_member(task, receive, service_set) ||

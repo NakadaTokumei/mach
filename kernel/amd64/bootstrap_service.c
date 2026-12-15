@@ -47,7 +47,7 @@ static uint64_t bundle_u64(const unsigned char *p)
 static boolean_t parse_bundle(const unsigned char *data, size_t size,
     struct boot_image images[BOOT_IMAGE_COUNT])
 {
-    const char magic[] = "MACHBT02";
+    const char magic[] = "MACHBT05";
     if (!data || size < BOOT_BUNDLE_HEADER) return FALSE;
     for (unsigned i = 0; i < 8; ++i)
         if (data[i] != (unsigned char)magic[i]) return FALSE;
@@ -75,8 +75,10 @@ static mach_port_t preload_task(task_t supervisor, const struct boot_image *imag
     vm_offset_t entry;
     require(task_create(supervisor, FALSE, &child) == KERN_SUCCESS,
         "bootstrap service task");
-    require(amd64_elf_load(child, image->data, image->size, stack, top, &entry)
-        == KERN_SUCCESS && entry == expected_entry, "bootstrap service ELF load");
+    kern_return_t kr = expected_entry == BOOT_SERVER_ENTRY ?
+        amd64_elf_load_startup(child, image->data, image->size, stack, top, &entry) :
+        amd64_elf_load(child, image->data, image->size, stack, top, &entry);
+    require(kr == KERN_SUCCESS && entry == expected_entry, "bootstrap service ELF load");
     mach_port_t name = ipc_port_copyout_send(convert_task_to_port(child),
         supervisor->itk_space);
     require(MACH_PORT_VALID(name), "bootstrap service task grant");
@@ -187,16 +189,18 @@ _Noreturn void amd64_bootstrap_start(void)
     imq_lock(&status->ip_messages);
     require(ipc_mqueue_receive(&status->ip_messages, MACH_RCV_TIMEOUT,
         sizeof(mach_msg_header_t), 20000, FALSE, 0, &message, &sequence)
-        == MACH_MSG_SUCCESS, "bootstrap namespace completion timeout");
+        == MACH_MSG_SUCCESS, "bootstrap namespace/loader completion timeout");
     if (message != IKM_NULL && message->ikm_header.msgh_id != 6703) {
-        amd64_console_puts("Mach bootstrap: namespace status id=");
+        amd64_console_puts("Mach bootstrap: namespace/loader status id=");
         amd64_console_hex(message->ikm_header.msgh_id);
         amd64_console_puts("\r\n");
     }
     require(message != IKM_NULL && message->ikm_header.msgh_id == 6703,
-        "bootstrap namespace completion");
+        "bootstrap namespace/loader completion");
     ipc_kmsg_destroy(message);
     amd64_console_puts("Mach bootstrap: original privileged RPC / namespace / independent ELF / dead-name PASS\r\n");
+    amd64_console_puts("Mach standalone: libmach_sa / LP64 format / setjmp / allocator / exit handlers / unprivileged RPC PASS\r\n");
+    amd64_console_puts("Mach loader: userspace ELF / argv / envp / static TLS / W^X / task lifecycle PASS\r\n");
     /* The supervisor is now receiving only namespace messages. Verify
      * that paging still works through the independent persistent loop. */
     amd64_default_pager_roundtrip();

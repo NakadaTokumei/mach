@@ -40,6 +40,40 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+#include "sa_internal.h"
+#include <mach.h>
+
+/* Original bounded LIFO registry. Registration and normal exit are startup/
+ * shutdown operations; join workers before running the exit handlers. */
+static void (*functions[32])(void);
+static unsigned int count;
+int atexit(void (*function)(void))
+{
+    if (!function || count == sizeof(functions)/sizeof(functions[0])) return -1;
+    functions[count++] = function;
+    return 0;
+}
+void _run_atexits(void)
+{
+    while (count) functions[--count]();
+}
+_Noreturn void _exit(int status)
+{
+    (void)status;
+#undef mach_task_self
+    mach_port_t task = MACH_PORT_VALID(mach_task_self_) ? mach_task_self_ : mach_task_self();
+    if (MACH_PORT_VALID(task)) (void)task_terminate(task);
+    __builtin_trap();
+}
+_Noreturn void exit(int status)
+{
+    _run_atexits();
+    _exit(status);
+}
+
+#else /* historical standalone implementation */
 #include <mach.h>
 
 /*
@@ -96,3 +130,5 @@ void exit(code)
     _run_atexits();
     _exit(code);
 }
+
+#endif /* AMD64_USER_LIBMACH */

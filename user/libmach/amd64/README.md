@@ -74,7 +74,8 @@ loop to destroy the request. Ordinary error replies keep the reply right
 while cleaning up the request. Oversized receives and failed delivery are
 handled; unexpected IPC errors return to the caller after freeing the two
 buffers. Invalid demux output is a programming error, not an untrusted input
-validation boundary. As before, thread-safe MIG reply ports are not available.
+validation boundary. Phase 8.3 adds a per-thread reply port after CRT TLS initialization;
+legacy register-entry clients retain the single-thread startup slot.
 
 The separate echo image now uses this loop and the bootstrap namespace test
 checks success and MIG_BAD_ID responses. Pager and exception service loops
@@ -103,9 +104,16 @@ Files are copied, not symlinked, and may be relocated. Use
 -msoft-float -DAMD64_USER_LIBMACH -I<SDK>/include` and link with
 `ld.lld -m elf_x86_64 -nostdlib` and `<SDK>/lib/libmach.a`. Supply an entry
 point and linker script appropriate to the intended address space. The SDK
-is not a complete sysroot: no CRT, libc, general loader, host MIG executable,
+is not a complete sysroot: no libc, general loader, host MIG executable,
 MIG IDL toolchain, POSIX headers or unsupported kernel interfaces are provided.
 Historical public type constants do not imply all corresponding RPCs are
-implemented. `mach_error()` still requires a later stdio port. The SDK smoke
+implemented. `mach_error()` is provided by the Phase 8.4 standalone archive, not libmach.a. The SDK smoke
 check compiles and links a static ELF using exported headers and archive
 only (plus Clang builtin headers); it does not execute that ELF.
+
+Phase 8.2 adds a static CRT and TLS ABI to the exported SDK. See
+[`user/crt/README.md`](../../crt/README.md) for the entry contract and link command.
+
+Phase 8.4 restores the alternate standalone archive, `libmach_sa.a`.
+See [the standalone runtime guide](../README.standalone.md) for its API,
+SDK usage and limitations.

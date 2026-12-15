@@ -11,7 +11,7 @@ KERNEL_MAKE = $(MAKE) -C $(CONFIG_DIR) -f Makefile.internal \
 # A user-only invocation builds only the requested goals. Mixed requests use
 # the normal kernel build and share one recursive make (also with -j).
 USER_GOALS := user-libmach user-rpc user-bootstrap check-libmach-helpers \
-    user-sdk check-mach-sdk check-libmach-server
+    user-sdk user-crt check-mach-sdk check-libmach-server check-mach-crt user-threads check-mach-threads user-libmach-sa check-mach-sa user-loader check-mach-loader
 CONFIG_GOALS := all user-rpc $(if $(filter 1,$(VM_BOOT_PORT_MIG)),user-bootstrap)
 ifneq ($(strip $(MAKECMDGOALS)),)
 ifeq ($(filter-out $(USER_GOALS),$(MAKECMDGOALS)),)
@@ -21,7 +21,7 @@ CONFIG_GOALS := $(sort $(CONFIG_GOALS) $(filter $(USER_GOALS),$(MAKECMDGOALS)))
 endif
 endif
 ifneq ($(filter check,$(MAKECMDGOALS)),)
-CONFIG_GOALS := $(sort $(CONFIG_GOALS) check-libmach-helpers check-libmach-server check-mach-sdk)
+CONFIG_GOALS := $(sort $(CONFIG_GOALS) check-libmach-helpers check-libmach-server check-mach-sdk check-mach-crt check-mach-threads check-mach-sa check-mach-loader)
 endif
 
 .PHONY: configured-build $(USER_GOALS)

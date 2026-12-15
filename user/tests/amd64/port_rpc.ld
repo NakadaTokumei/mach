@@ -4,8 +4,8 @@ PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }
 SECTIONS {
     . = 0x40000000;
     .text : { KEEP(*(.text.start)) *(.text .text.*) *(.rodata .rodata.*) } :text
-    ASSERT(SIZEOF(.text) <= 0x6000, "RPC text exceeds test aperture")
-    . = 0x40006000;
+    ASSERT(SIZEOF(.text) <= 0x8000, "RPC text exceeds test aperture")
+    . = 0x40008000;
     .data : {
         QUAD(0); /* Native trap bridge, hardware image remains zero. */
         rpc_device_master = .;
@@ -13,6 +13,6 @@ SECTIONS {
         *(.data .data.*)
     } :data
     .bss (NOLOAD) : { *(.bss .bss.*) *(COMMON) } :data
-    ASSERT(. <= 0x40007000, "RPC data exceeds test page")
+    ASSERT(. <= 0x40009000, "RPC data exceeds test page")
     /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment*) }
 }

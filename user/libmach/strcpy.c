@@ -44,12 +44,9 @@
  */
 
 char *
-strcpy(to,from)
-register char *to, *from;
+strcpy(char *to, const char *from)
 {
-register char *ret = to;
-
-	while(*to++ = *from++);
-
-	return ret;
+    char *ret = to;
+    while ((*to++ = *from++)) {}
+    return ret;
 }

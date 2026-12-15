@@ -1841,14 +1841,22 @@ ipc_kmsg_copyin(kmsg, space, map, notify)
 			}
 
 #ifdef AMD64_USER_TRAPS
-            /* Kernel OOL input is limited to page supply and bounded device writes.
-             * Device writes use the original page-list I/O contract. */
+            /* Kernel OOL input is limited to audited page supply, VM writes
+             * and bounded device writes. VM writes use one entry-list page;
+             * device writes use the original page-list I/O contract. */
             if (ip_kotype((ipc_port_t)dest) != IKOT_NONE &&
                 !(ip_kotype((ipc_port_t)dest) == IKOT_PAGING_REQUEST &&
                   kmsg->ikm_header.msgh_id == 2093 &&
                   kmsg->ikm_header.msgh_size == 112 &&
                   taddr == (vm_offset_t)&kmsg->ikm_header + 56 &&
                   longform && !is_port && name == MACH_MSG_TYPE_BYTE &&
+                  size == 8 && length == PAGE_SIZE &&
+                  !(*(vm_offset_t *)saddr & (PAGE_SIZE - 1))) &&
+                !(ip_kotype((ipc_port_t)dest) == IKOT_TASK &&
+                  kmsg->ikm_header.msgh_id == 2027 &&
+                  kmsg->ikm_header.msgh_size == 80 &&
+                  taddr == (vm_offset_t)&kmsg->ikm_header + 56 &&
+                  !dealloc && longform && !is_port && name == MACH_MSG_TYPE_BYTE &&
                   size == 8 && length == PAGE_SIZE &&
                   !(*(vm_offset_t *)saddr & (PAGE_SIZE - 1))) &&
                 !(ip_kotype((ipc_port_t)dest) == IKOT_DEVICE &&

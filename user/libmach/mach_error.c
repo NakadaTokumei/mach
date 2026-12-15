@@ -56,6 +56,19 @@
  *      or returns a descriptive string.
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+#include <mach_error.h>
+#include <mach/boolean.h>
+extern char *mach_error_string_int(mach_error_t, boolean_t *);
+void mach_error(char *str, mach_error_t err)
+{
+    boolean_t diag;
+    char *text = mach_error_string_int(err, &diag);
+    if (diag) (void)printf("%s %s %s (%x)\n", str, mach_error_type(err), text, (unsigned)err);
+    else (void)printf("%s %s\n", str, text);
+}
+#else
 #include <stdio.h>
 #include <mach_error.h>
 #include <mach/boolean.h>
@@ -80,3 +93,5 @@ mach_error( str, err )
 
 	fprintf(stderr, "%s %s\n", str, err_str);
 }
+
+#endif /* AMD64_USER_LIBMACH */

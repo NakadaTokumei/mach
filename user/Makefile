@@ -31,7 +31,7 @@ ifeq ($(origin BUILD_DIR),undefined)
 .DEFAULT_GOAL := all
 .PHONY: all
 all:
-	$(MAKE) -C .. user-libmach user-rpc user-bootstrap
+	$(MAKE) -C .. user-libmach user-libmach-sa user-crt user-threads user-loader user-rpc user-bootstrap
 else
 # Independent userspace library and fixed-address test program; no kernel
 # objects or KERNEL defines may enter this archive.
@@ -48,7 +48,7 @@ USER_STRICT_CFLAGS := -std=gnu11 -Wall -Wextra -Werror
 USER_LINK := $(TARGET_LD) -m elf_x86_64 -nostdlib --gc-sections --build-id=none
 
 DIR := $(ROOT)/user
-SUBDIRS := libmach bootstrap tests
+SUBDIRS := libmach crt threads loader bootstrap tests
 include $(DIR_RULES_MK)
 include $(ROOT)/user/sdk/Makefile
 endif

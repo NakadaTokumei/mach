@@ -68,6 +68,172 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+/* LP64 callback formatter, derived from the historical _doprnt.
+ * Original formatter by Steve Summit, 3/25/87. Permission is granted to
+ * use, modify, or propagate this code as long as this notice is incorporated.
+ */
+#include "mach_sa.h"
+#include "sa_internal.h"
+#include <limits.h>
+#include <stdint.h>
+
+struct output { sa_putc_t put; void *arg; int count; int failed; };
+static void emit(struct output *o, char c)
+{
+    if (o->failed) return;
+    if (o->count == INT_MAX || o->put(o->arg, c)) o->failed = 1;
+    else ++o->count;
+}
+static void pad(struct output *o, char c, int n)
+{
+    while (n-- > 0 && !o->failed) emit(o, c);
+}
+static int decimal(const char **p)
+{
+    int n = 0;
+    while (**p >= '0' && **p <= '9') {
+        int d = *(*p)++ - '0';
+        if (n > (INT_MAX - d) / 10) return -1;
+        n = n * 10 + d;
+    }
+    return n;
+}
+
+/* Historical Mach %b register decoder: base byte, then bit or field
+ * descriptors with printable labels. Bit numbers are one-based (1..32). */
+static void bit_number(struct output *o, unsigned long long u, unsigned base)
+{
+    char buf[64]; unsigned n = 0;
+    do { buf[n++] = "0123456789abcdef"[u % base]; u /= base; } while (u);
+    while (n && !o->failed) emit(o, buf[--n]);
+}
+static int format_bits(struct output *o, unsigned long long u, const char *desc)
+{
+    const unsigned char *p = (const unsigned char *)desc;
+    if (!p || *p < 2 || *p > 16) return -1;
+    unsigned base = *p++;
+    bit_number(o, u, base);
+    int any = 0;
+    while (*p && u && !o->failed) {
+        unsigned hi = *p++, lo = hi;
+        if (hi > 32) return -1;
+        int field = *p && *p <= 32;
+        if (field) { lo = *p++; if (lo > hi) return -1; }
+        const unsigned char *name = p;
+        while (*p > 32) ++p;
+        if (name == p) return -1;
+        unsigned long long value = (u >> (lo - 1)) & ((1ULL << (hi - lo + 1)) - 1);
+        if (field || value) {
+            emit(o, any ? ',' : '<'); any = 1;
+            while (name < p) emit(o, (char)*name++);
+            if (field) bit_number(o, value, base);
+        }
+    }
+    if (any) emit(o, '>');
+    return o->failed ? -1 : 0;
+}
+
+/* Integer-only formatting. Unsupported conversions return -1 instead of
+ * consuming a va_arg of the wrong type. The sink owns buffering. */
+int _doprnt(const char *fmt, va_list ap, sa_putc_t put, void *arg)
+{
+    struct output o = { put, arg, 0, 0 };
+    for (; *fmt && !o.failed; ++fmt) {
+        if (*fmt != '%') { emit(&o, *fmt); continue; }
+        ++fmt;
+        int left = 0, zero = 0, alt = 0, plus = 0, space = 0;
+        for (;; ++fmt) {
+            if (*fmt == '-') left = 1;
+            else if (*fmt == '0') zero = 1;
+            else if (*fmt == '#') alt = 1;
+            else if (*fmt == '+') plus = 1;
+            else if (*fmt == ' ') space = 1;
+            else break;
+        }
+        int width = 0, prec = -1;
+        if (*fmt == '*') {
+            ++fmt; width = va_arg(ap, int);
+            if (width == INT_MIN) return -1;
+            if (width < 0) { width = -width; left = 1; }
+        } else if ((width = decimal(&fmt)) < 0) return -1;
+        if (*fmt == '.') {
+            ++fmt;
+            if (*fmt == '*') { ++fmt; prec = va_arg(ap, int); }
+            else if ((prec = decimal(&fmt)) < 0) return -1;
+        }
+        enum { INT, LONG, LLONG, SIZE } len = INT;
+        if (*fmt == 'l') { ++fmt; len = LONG; if (*fmt == 'l') { ++fmt; len = LLONG; } }
+        else if (*fmt == 'z') { ++fmt; len = SIZE; }
+        if (!*fmt) return -1;
+        if (*fmt == '%' && len == INT) { emit(&o, '%'); continue; }
+        if ((*fmt == 'c' || *fmt == 's') && len == INT) {
+            char ch;
+            const char *s;
+            int n = 0;
+            if (*fmt == 'c') { ch = (char)va_arg(ap, int); s = &ch; n = 1; }
+            else {
+                s = va_arg(ap, const char *); if (!s) s = "(null)";
+                while ((prec < 0 || n < prec) && s[n]) { if (n == INT_MAX) return -1; ++n; }
+            }
+            if (!left) pad(&o, ' ', width - n);
+            for (int i = 0; i < n && !o.failed; ++i) emit(&o, s[i]);
+            if (left) pad(&o, ' ', width - n);
+            continue;
+        }
+        if (*fmt == 'b' && (len == INT || len == LONG)) {
+            unsigned long long bits = len == LONG ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
+            if (format_bits(&o, bits, va_arg(ap, const char *))) return -1;
+            continue;
+        }
+        unsigned base = 10;
+        unsigned long long u;
+        char sign = 0;
+        const char *digits = *fmt == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+        int pointer = *fmt == 'p';
+        if (*fmt == 'd' || *fmt == 'i') {
+            long long v;
+            switch (len) {
+            case LONG: v = va_arg(ap, long); break;
+            case LLONG: v = va_arg(ap, long long); break;
+            case SIZE: v = va_arg(ap, ptrdiff_t); break;
+            default: v = va_arg(ap, int); break;
+            }
+            u = (unsigned long long)v;
+            if (v < 0) { sign = '-'; u = 0ULL - u; }
+            else sign = plus ? '+' : space ? ' ' : 0;
+        } else if (pointer && len == INT) {
+            u = (uintptr_t)va_arg(ap, void *); base = 16;
+        } else if (*fmt == 'u' || *fmt == 'o' || *fmt == 'x' || *fmt == 'X') {
+            base = *fmt == 'o' ? 8 : *fmt == 'u' ? 10 : 16;
+            switch (len) {
+            case LONG: u = va_arg(ap, unsigned long); break;
+            case LLONG: u = va_arg(ap, unsigned long long); break;
+            case SIZE: u = va_arg(ap, size_t); break;
+            default: u = va_arg(ap, unsigned int); break;
+            }
+        } else return -1;
+        const char *prefix = pointer || (alt && base == 16 && u) ? (*fmt == 'X' ? "0X" : "0x") : "";
+        int pn = *prefix ? 2 : 0;
+        char buf[sizeof(u)*8]; int n = 0;
+        if (u || prec != 0 || pointer) do { buf[n++] = digits[u % base]; u /= base; } while (u);
+        if (alt && base == 8 && (!n || buf[n-1] != '0') && prec <= n) prec = n + 1;
+        int z = prec > n ? prec - n : 0;
+        int overhead = n + pn + !!sign;
+        if (z > INT_MAX - overhead) return -1;
+        int fill = width > overhead + z ? width - overhead - z : 0;
+        if (!left && (!zero || prec >= 0)) pad(&o, ' ', fill);
+        if (sign) emit(&o, sign);
+        for (int i = 0; i < pn; ++i) emit(&o, prefix[i]);
+        if (!left && zero && prec < 0) pad(&o, '0', fill);
+        pad(&o, '0', z);
+        while (n && !o.failed) emit(&o, buf[--n]);
+        if (left) pad(&o, ' ', fill);
+    }
+    return o.failed ? -1 : o.count;
+}
+
+#else /* historical standalone implementation */
 #define EXPORT_BOOLEAN
 #include <mach/boolean.h>
 #include <varargs.h>
@@ -509,3 +675,5 @@ _doprnt(fmt, args, radix, putc, putc_arg)
 	fmt++;
 	}
 }
+
+#endif /* AMD64_USER_LIBMACH */

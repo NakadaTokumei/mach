@@ -67,12 +67,34 @@
 #ifdef AMD64_USER_LIBMACH
 #include <mach/mach_traps.h>
 #include <mach/mach_port.h>
+#include <mach_init.h>
+#undef mach_task_self
+#include "amd64/tcb.h"
 #else
 #include <mach.h>
 #endif
 #include <mach/mig_support.h>
 
 static mach_port_t	mig_reply_port = MACH_PORT_NULL;
+#ifdef AMD64_USER_LIBMACH
+/* As in the original C Threads MIG support: transfer the startup reply
+ * port to the initial thread, then use a private slot for each thread. */
+static boolean_t threaded;
+static unsigned int startup_cleanup;
+
+void mach_mig_enable_threaded(void)
+{
+    if (threaded) return;
+    mach_tcb_current()->reply_port = mig_reply_port;
+    mig_reply_port = MACH_PORT_NULL;
+    threaded = TRUE;
+}
+
+static mach_port_t *reply_slot(void)
+{
+    return threaded ? &mach_tcb_current()->reply_port : &mig_reply_port;
+}
+#endif
 
 /*****************************************************
  *  Called by mach_init. This is necessary after
@@ -81,8 +103,13 @@ static mach_port_t	mig_reply_port = MACH_PORT_NULL;
 
 void mig_init(void *first)
 {
-	if (first == (void *) MACH_PORT_NULL)
-		mig_reply_port = MACH_PORT_NULL;
+	if (first == (void *) MACH_PORT_NULL) {
+#ifdef AMD64_USER_LIBMACH
+        /* CRT calls this before FS is installed. Never disable live TLS. */
+        if (threaded) return;
+#endif
+        mig_reply_port = MACH_PORT_NULL;
+    }
 }
 
 /********************************************************
@@ -93,10 +120,15 @@ void mig_init(void *first)
 mach_port_t
 mig_get_reply_port(void)
 {
-	if (mig_reply_port == MACH_PORT_NULL)
-		mig_reply_port = mach_reply_port();
-
-	return mig_reply_port;
+#ifdef AMD64_USER_LIBMACH
+    mach_port_t *slot = reply_slot();
+    if (*slot == MACH_PORT_NULL) *slot = mach_reply_port();
+    return *slot;
+#else
+    if (mig_reply_port == MACH_PORT_NULL)
+        mig_reply_port = mach_reply_port();
+    return mig_reply_port;
+#endif
 }
 
 /*************************************************************
@@ -108,13 +140,32 @@ mig_get_reply_port(void)
 void
 mig_dealloc_reply_port(mach_port_t p)
 {
-	mach_port_t port;
+#ifdef AMD64_USER_LIBMACH
+    mach_port_t *slot = reply_slot();
+    unsigned int *cleanup = threaded ? &mach_tcb_current()->reply_cleanup : &startup_cleanup;
+    if (!MACH_PORT_VALID(p) || *slot != p) return;
+    *slot = MACH_PORT_NULL;
+    /* The cleanup RPC needs a fresh reply port. Bound recursion if that
+     * RPC also fails; never destroy a port owned by another thread. */
+    if (*cleanup) return;
+    *cleanup = 1;
+    mach_port_t task = mach_task_self_;
+    boolean_t temporary = !MACH_PORT_VALID(task);
+    if (temporary) task = mach_task_self();
+    if (MACH_PORT_VALID(task)) {
+        (void)mach_port_mod_refs(task, p, MACH_PORT_RIGHT_RECEIVE, -1);
+        if (temporary) (void)mach_port_deallocate(task, task);
+    }
+    *cleanup = 0;
+#else
+    mach_port_t port;
 
-	port = mig_reply_port;
+    port = mig_reply_port;
 	mig_reply_port = MACH_PORT_NULL;
 
 	(void) mach_port_mod_refs(mach_task_self(), port,
 				  MACH_PORT_RIGHT_RECEIVE, -1);
+#endif
 }
 
 /*************************************************************

@@ -32,6 +32,41 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+#include "sa_internal.h"
+#include <stdint.h>
+struct string_sink { char *buf; size_t size, used; };
+static int savechar(void *arg, char c)
+{
+    struct string_sink *s = arg;
+    if (s->size && s->used < s->size - 1) s->buf[s->used++] = c;
+    return 0;
+}
+int vsnprintf(char *s, size_t size, const char *fmt, va_list ap)
+{
+    if (!s && size) return -1;
+    struct string_sink sink = {s, size, 0};
+    va_list copy;
+    va_copy(copy, ap);
+    int n = _doprnt(fmt, copy, savechar, &sink);
+    va_end(copy);
+    if (size) s[sink.used] = 0;
+    return n;
+}
+int snprintf(char *s, size_t size, const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    int n = vsnprintf(s, size, fmt, ap); va_end(ap); return n;
+}
+int vsprintf(char *s, const char *fmt, va_list ap) { return vsnprintf(s, SIZE_MAX, fmt, ap); }
+int sprintf(char *s, const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    int n = vsprintf(s, fmt, ap); va_end(ap); return n;
+}
+
+#else /* historical standalone implementation */
 #include <varargs.h>
 
 static void
@@ -63,3 +98,5 @@ sprintf(s, fmt, va_alist)
 	vsprintf(s, fmt, args);
 	va_end(args);
 }
+
+#endif /* AMD64_USER_LIBMACH */

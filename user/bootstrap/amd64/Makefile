@@ -24,9 +24,9 @@ $(USER_OBJ)/service_start.o: $(BOOT_SRC)/service_start.S $(BOOT_RULES)
 bootstrap_OFILES := abi_math.o abi_rpc.o abi_probe.o service_startup.o pager_launch.o \
     launcher.o namespace_rpc.o namespace.o bootstrap_server.o service_registry_server.o \
     bootstrap_start.o bootstrap_service.o exception_rpc.o exception_probe.o pager_rpc.o \
-    device_rpc.o
+    device_rpc.o loader_rpc.o loader_embed.o
 $(USER_OBJ)/bootstrap.elf: $(addprefix $(USER_OBJ)/,$(bootstrap_OFILES)) \
-    $(USER_OBJ)/libmach.a $(ROOT)/user/tests/amd64/bootstrap.ld $(BOOT_RULES)
+    $(LOADER_LIB) $(USER_OBJ)/libmach.a $(ROOT)/user/tests/amd64/bootstrap.ld $(BOOT_RULES)
 	$(USER_LINK) -T $(ROOT)/user/tests/amd64/bootstrap.ld $(filter %.o %.a,$^) -o $@
 $(USER_OBJ)/default_pager.elf $(USER_OBJ)/exception_server.elf: $(USER_OBJ)/%.elf: $(USER_OBJ)/%.o \
     $(USER_OBJ)/service_start.o $(USER_OBJ)/service_startup.o $(USER_OBJ)/libmach.a $(BOOT_SRC)/%.ld $(BOOT_RULES)

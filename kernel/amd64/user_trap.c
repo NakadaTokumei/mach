@@ -31,6 +31,10 @@ unsigned long amd64_mach_trap_call(struct amd64_trap_frame *f)
         if (entry->mach_trap_arg_count == 0)
             return ((mach_port_t (*)(void))entry->mach_trap_function)();
         break;
+    case 60: /* Original swtch(): voluntary reschedule. */
+        if (entry->mach_trap_arg_count == 0)
+            return ((boolean_t (*)(void))entry->mach_trap_function)();
+        break;
     case 25: {
         typedef mach_msg_return_t (*message_trap_t)(mach_msg_header_t *,
             mach_msg_option_t, mach_msg_size_t, mach_msg_size_t, mach_port_t,

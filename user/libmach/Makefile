@@ -28,9 +28,11 @@
 
 ifeq ($(origin BUILD_DIR),undefined)
 .DEFAULT_GOAL := all
-.PHONY: all
+.PHONY: all user-libmach user-libmach-sa
 all:
-	$(MAKE) -C ../.. user-libmach
+	$(MAKE) -C ../.. user-libmach user-libmach-sa
+user-libmach user-libmach-sa:
+	$(MAKE) -C ../.. $@
 else
 # The configured graph owns the archive and all generated interfaces.
 LIBMACH_SRC := $(ROOT)/user/libmach
@@ -42,6 +44,9 @@ LIBMACH_MI_OFILES := mach_msg.o mig_support.o mig_strncpy.o mach_msg_destroy.o \
     mig_deallocate.o mig_reply_setup.o mach_error_string.o error_codes.o \
     mach_msg_server.o
 
+LIBMACH_SA_MI_OFILES := strlen.o strcmp.o strcpy.o strncpy.o strcat.o \
+    doprnt.o sprintf.o printf.o exit.o panic.o mach_error.o get_privileged_ports.o mach_init_sa.o
+
 include $(LIBMACH_MD_DIR)/Makefile
 
 CCTYPE := target
@@ -51,8 +56,17 @@ C_OFILES := $(LIBMACH_MI_OFILES)
 MODULE_CFLAGS := $(USER_CFLAGS) $(TARGET_LEGACY_CFLAGS)
 RULE_DEPS := $(LIBMACH_RULES)
 
-LIBRARIES := libmach.a
+include $(RULES_MK)
+
+CCTYPE := target
+SRCDIR := $(LIBMACH_SRC)
+OBJDIR := $(USER_OBJ)
+C_OFILES := $(LIBMACH_SA_MI_OFILES)
+MODULE_CFLAGS := $(USER_CFLAGS) $(USER_STRICT_CFLAGS) -Oz
+RULE_DEPS := $(LIBMACH_RULES)
+LIBRARIES := libmach.a libmach_sa.a
 libmach.a_OFILES := $(LIBMACH_MI_OFILES) $(LIBMACH_MD_OFILES) $(LIBMACH_MIG_OFILES)
+libmach_sa.a_OFILES := $(libmach.a_OFILES) $(LIBMACH_SA_MI_OFILES) $(LIBMACH_SA_MD_OFILES)
 ARCHIVE_DEPS := $(LIBMACH_MD_RULES) $(LIBMACH_MIG_RULES)
 
 include $(RULES_MK)
@@ -63,6 +77,12 @@ $(USER_OBJ)/mach_msg_destroy.o: $(MACH_USER_HEADERS)
 $(addprefix $(USER_OBJ)/,mach_init.o mig_allocate.o mig_deallocate.o \
     mig_reply_setup.o mach_msg_server.o): $(MACH_USER_HEADERS)
 
-.PHONY: user-libmach
-user-libmach: $(call dir-target,$(LIBMACH_SRC))
+$(USER_OBJ)/printf.o: $(USER_INC)/device/device.h
+$(USER_OBJ)/get_privileged_ports.o: $(MACH_USER_HEADERS) $(USER_INC)/mach/bootstrap.h
+$(USER_OBJ)/exit.o: $(MACH_USER_HEADERS)
+
+.PHONY: user-libmach user-libmach-sa
+user-libmach: $(USER_OBJ)/libmach.a
+user-libmach-sa: $(USER_OBJ)/libmach_sa.a
+include $(ROOT)/tests/modern/standalone.mk
 endif

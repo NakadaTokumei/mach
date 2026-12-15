@@ -20,13 +20,14 @@
 #include <device/device_port.h>
 #include <kern/host.h>
 #include <mach/vm_param.h>
+#include <mach/machine/startup.h>
 #include <stdint.h>
 
 #ifdef AMD64_IPC_BOOT_PORT_MIG
 #define RPC_TEXT 0x40000000UL
-#define RPC_DATA 0x40006000UL
-#define RPC_STACK 0x40009000UL
-#define RPC_STACK_TOP 0x4000d000UL
+#define RPC_DATA 0x40008000UL
+#define RPC_STACK 0x4000b000UL
+#define RPC_STACK_TOP 0x4000f000UL
 static vm_offset_t rpc_entry;
 extern _Noreturn void amd64_vm_boot_fail(const char *);
 extern kern_return_t vm_allocate(vm_map_t, vm_offset_t *, vm_size_t, boolean_t);
@@ -81,6 +82,81 @@ static void elf_rejection_checks(void)
     amd64_console_puts("Mach ELF: malformed header / W+X / overlap / entry rejection PASS\r\n");
 }
 
+/* Exercise the real VM loader, including the initial stack and TLS template.
+ * Native tests inspect mapped bytes without replacing the host's FS base. */
+static void elf_word(unsigned char *p, uint64_t value, unsigned size)
+{
+    for (unsigned i = 0; i < size; ++i) p[i] = value >> (8 * i);
+}
+
+static void elf_startup_checks(void)
+{
+    static unsigned char file[8192 + 64];
+    file[0] = 0x7f; file[1] = 'E'; file[2] = 'L'; file[3] = 'F';
+    file[4] = 2; file[5] = 1; file[6] = 1;
+    file[16] = 2; file[18] = 62; file[20] = 1;
+    elf_word(file + 24, RPC_TEXT, 8);
+    file[32] = 64; file[52] = 64; file[54] = 56; file[56] = 3;
+    unsigned char *text = file + 64, *data = text + 56, *tls = data + 56;
+    text[0] = 1; text[4] = 5;
+    elf_word(text + 8, 4096, 8); elf_word(text + 16, RPC_TEXT, 8);
+    text[32] = 1; text[40] = 1; elf_word(text + 48, 4096, 8);
+    data[0] = 1; data[4] = 6;
+    elf_word(data + 8, 8192, 8); elf_word(data + 16, RPC_DATA, 8);
+    data[32] = 64; data[40] = 128; elf_word(data + 48, 4096, 8);
+    tls[0] = 7; tls[4] = 4;
+    elf_word(tls + 8, 8192, 8); elf_word(tls + 16, RPC_DATA, 8);
+    tls[32] = 8; tls[40] = 24; tls[48] = 16;
+    file[8192] = 0x5a;
+    task_t task;
+    vm_offset_t entry;
+    require(task_create(kernel_task, FALSE, &task) == KERN_SUCCESS, "CRT test task");
+    require(amd64_elf_validate(file, sizeof(file), RPC_STACK, RPC_STACK_TOP, 0) != KERN_SUCCESS,
+        "legacy PT_TLS rejection");
+    tls[48] = 3;
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        != KERN_SUCCESS, "TLS invalid alignment");
+    tls[48] = 16; tls[32] = 32;
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        != KERN_SUCCESS, "TLS filesz exceeds memsz");
+    tls[32] = 8; elf_word(tls + 16, RPC_DATA + 64, 8);
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        != KERN_SUCCESS, "TLS template not backed by LOAD");
+    elf_word(tls + 16, RPC_DATA, 8);
+    file[56] = 4;
+    for (unsigned i = 0; i < 56; ++i) tls[56 + i] = tls[i];
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        != KERN_SUCCESS, "duplicate PT_TLS rejection");
+    file[56] = 3;
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        == KERN_SUCCESS && entry == RPC_TEXT, "CRT ELF load");
+    pmap_t map = vm_map_pmap(task->map);
+    natural_t *frame = (void *)pmap_extract(map, RPC_STACK_TOP - MACH_STARTUP_STACK_SIZE);
+    unsigned char *template = (void *)pmap_extract(map, RPC_DATA);
+    require(frame && template && frame[0] == 0 && frame[1] == 0 && frame[2] == 0 &&
+        frame[3] == MACH_AT_PAGESZ && frame[4] == PAGE_SIZE &&
+        frame[5] == MACH_AT_TLS_IMAGE && frame[6] == RPC_DATA &&
+        frame[7] == MACH_AT_TLS_FILESZ && frame[8] == 8 &&
+        frame[9] == MACH_AT_TLS_MEMSZ && frame[10] == 24 &&
+        frame[11] == MACH_AT_TLS_ALIGN && frame[12] == 16 &&
+        frame[13] == MACH_AT_NULL && frame[14] == 0 &&
+        template[0] == 0x5a && template[8] == 0 &&
+        !pmap_access(map, RPC_STACK - PAGE_SIZE), "CRT stack and TLS template");
+    require(task_terminate(task) == KERN_SUCCESS, "CRT test task terminate");
+    task_deallocate(task);
+    /* A TBSS-only segment need not have bytes in the file-backed LOAD range. */
+    require(task_create(kernel_task, FALSE, &task) == KERN_SUCCESS, "TBSS test task");
+    tls[32] = 0; elf_word(tls + 16, RPC_DATA + 64, 8);
+    require(amd64_elf_load_startup(task, file, sizeof(file), RPC_STACK, RPC_STACK_TOP, &entry)
+        == KERN_SUCCESS, "TBSS-only ELF load");
+    frame = (void *)pmap_extract(vm_map_pmap(task->map), RPC_STACK_TOP - MACH_STARTUP_STACK_SIZE);
+    require(frame && frame[6] == RPC_DATA + 64 && frame[8] == 0 && frame[10] == 24,
+        "TBSS-only startup frame");
+    require(task_terminate(task) == KERN_SUCCESS, "TBSS test task terminate");
+    task_deallocate(task);
+    amd64_console_puts("Mach ELF: CRT initial stack / static TLS template / malformed TLS rejection PASS\r\n");
+}
+
 static _Noreturn void finish(unsigned long value)
 {
     require(current_thread() == rpc_thread && current_task() == rpc_task,
@@ -120,6 +196,7 @@ void amd64_user_rpc_checks(void)
 {
 #ifdef AMD64_IPC_BOOT_PORT_MIG
     elf_rejection_checks();
+    elf_startup_checks();
     require(task_create(kernel_task, FALSE, &rpc_task) == KERN_SUCCESS, "RPC task_create");
     mach_port_t bootstrap_name;
     mach_port_t host_priv;
@@ -237,6 +314,7 @@ void amd64_user_rpc_checks(void)
     amd64_console_puts("Mach ELF: initialized data / BSS zero-fill PASS\r\n");
     amd64_console_puts("Mach user RPC: combined send/receive / port lifecycle / reply cache PASS\r\n");
     amd64_console_puts("Mach user RPC: task/thread info / VM allocate-protect-deallocate / demand IPC copy PASS\r\n");
+    amd64_console_puts("Mach VM: original vm_write / vm_read / COW / protection PASS\r\n");
     amd64_console_puts("Mach user RPC: unsupported interface MIG_BAD_ID / task cleanup PASS\r\n");
     amd64_console_puts("Mach libmach: mach_init / self urefs / VM statistics / MIG allocation / message helpers PASS\r\n");
 #ifdef AMD64_VM_NATIVE_TEST

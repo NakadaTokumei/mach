@@ -13,7 +13,7 @@ def pack(*images):
             raise ValueError('expected little-endian ELF64 image')
         if len(image) > 1024 * 1024:
             raise ValueError('boot image exceeds 1 MiB')
-    return struct.pack('<8s4Q', b'MACHBT02', *map(len, images)) + b''.join(images)
+    return struct.pack('<8s4Q', b'MACHBT05', *map(len, images)) + b''.join(images)
 
 
 if __name__ == '__main__':

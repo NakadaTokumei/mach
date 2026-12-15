@@ -340,7 +340,7 @@ mach_trap_t	mach_trap_table[] = {
 	MACH_TRAP(kern_invalid, 0),		/* 58 */
  	MACH_TRAP_STACK_DEFERRED(swtch_pri, 1),		/* 59 */
 
-	MACH_TRAP_STACK_DEFERRED(swtch, 0),		/* 60 */
+	MACH_TRAP_STACK(swtch, 0),		/* 60 */
 	MACH_TRAP_STACK_DEFERRED(thread_switch, 3),	/* 61 */
 	MACH_TRAP(kern_invalid, 0),		/* 62 */
 	MACH_TRAP(kern_invalid, 0),		/* 63 */

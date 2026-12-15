@@ -39,6 +39,18 @@
  * 
  */
 
+#ifdef AMD64_USER_LIBMACH
+#include "mach_sa.h"
+_Noreturn void panic(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    (void)printf("panic: "); (void)vprintf(fmt, ap); (void)printf("\n");
+    va_end(ap);
+    /* An unprivileged server must not reboot its host. */
+    _exit(1);
+}
+
+#else /* historical standalone implementation */
 #include <mach/port.h>
 #include <varargs.h>
 
@@ -69,3 +81,5 @@ panic(s, va_alist)
 #define RB_DEBUGGER	0x1000	/* enter debugger NOW */
 	(void) host_reboot(master_host_port, RB_DEBUGGER);
 }
+
+#endif /* AMD64_USER_LIBMACH */

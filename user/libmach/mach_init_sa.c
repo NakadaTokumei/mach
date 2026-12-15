@@ -37,6 +37,6 @@
  *	are not defined.
  */
 
-void mach_init_ports()
+void mach_init_ports(void)
 {
 }
