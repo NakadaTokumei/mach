@@ -85,6 +85,20 @@ def main():
         require(user_only, "user-libmach user-rpc user-bootstrap")
         exclude(user_only, "VM_BOOT_PORT_MIG=1 all")
 
+        # Pure libmach helper tests share the configured writer, and do not
+        # trigger a kernel or bootstrap build when requested alone.
+        helper = plan(out, "ARCH=amd64", "check-libmach-helpers")
+        require(helper, "VM_BOOT_PORT_MIG=1 check-libmach-helpers")
+        exclude(helper, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+        mixed = plan(out, "ARCH=amd64", "user-libmach", "check-libmach-helpers")
+        assert mixed.count(f"-C {conf} -f Makefile.internal") == 1, mixed
+        require(mixed, "user-libmach check-libmach-helpers")
+
+        sdk = plan(out, "ARCH=amd64", "user-sdk", "check-libmach-server", "check-mach-sdk")
+        assert sdk.count(f"-C {conf} -f Makefile.internal") == 1, sdk
+        require(sdk, "user-sdk check-libmach-server check-mach-sdk")
+        exclude(sdk, "VM_BOOT_PORT_MIG=1 all", "user-bootstrap", "user-rpc")
+
         core = plan(out, "ARCH=amd64", "check-core")
         require(core, "/mach-amd64-probe.elf", "/mach-objects/", "makeboot.py")
         exclude(core, "bison -d", "flex -o", "-f Makefile.internal", "qemu-system")

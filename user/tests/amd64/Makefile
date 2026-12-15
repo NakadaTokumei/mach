@@ -8,7 +8,7 @@ TEST_SRC := $(ROOT)/user/tests/amd64
 TEST_RULES := $(USER_RULES) $(TEST_SRC)/Makefile $(ROOT)/user/tests/Makefile
 # Regression binaries are standalone Mach ELFs, not kernel objects.
 TEST_C := port_rpc.o device_rpc.o bootstrap_service.o exception_rpc.o \
-    pager_rpc.o boot_server.o namespace_rpc.o abi_rpc.o
+    pager_rpc.o boot_server.o namespace_rpc.o abi_rpc.o libmach_rpc.o
 TEST_ASM := start.o bootstrap_start.o exception_probe.o abi_probe.o
 $(addprefix $(USER_OBJ)/,$(TEST_C)): $(USER_OBJ)/%.o: $(TEST_SRC)/%.c $(TEST_RULES)
 	mkdir -p $(@D)
@@ -16,7 +16,8 @@ $(addprefix $(USER_OBJ)/,$(TEST_C)): $(USER_OBJ)/%.o: $(TEST_SRC)/%.c $(TEST_RUL
 $(addprefix $(USER_OBJ)/,$(TEST_ASM)): $(USER_OBJ)/%.o: $(TEST_SRC)/%.S $(TEST_RULES)
 	mkdir -p $(@D)
 	$(TARGET_CC) $(USER_CFLAGS) -MMD -MP -c $< -o $@
-$(USER_OBJ)/port_rpc.o: $(MACH_USER_HEADERS)
+$(addprefix $(USER_OBJ)/,port_rpc.o device_rpc.o libmach_rpc.o): private USER_CFLAGS += -Oz
+$(USER_OBJ)/port_rpc.o $(USER_OBJ)/libmach_rpc.o: $(MACH_USER_HEADERS)
 $(USER_OBJ)/device_rpc.o: $(USER_INC)/device/device.h $(MACH_USER_HEADERS)
 $(USER_OBJ)/bootstrap_service.o: $(USER_INC)/mach/service_registry_types.h $(MACH_USER_HEADERS)
 $(USER_OBJ)/exception_rpc.o: $(MACH_USER_HEADERS) $(USER_INC)/mach/exc.h
@@ -34,7 +35,7 @@ $(USER_OBJ)/abi_math.o: $(TEST_SRC)/abi_math.c $(TEST_RULES)
 	$(TARGET_CC) $(filter-out -mno-sse -msoft-float,$(USER_CFLAGS)) -msse2 -mno-avx $(USER_STRICT_CFLAGS) -MMD \
 	    -MP -c $< -o $@
 
-port_rpc_OFILES := start.o port_rpc.o device_rpc.o
+port_rpc_OFILES := start.o port_rpc.o device_rpc.o libmach_rpc.o
 $(USER_OBJ)/port_rpc.elf: $(addprefix $(USER_OBJ)/,$(port_rpc_OFILES)) \
     $(USER_OBJ)/libmach.a $(TEST_SRC)/port_rpc.ld $(TEST_RULES)
 	$(USER_LINK) -T $(TEST_SRC)/port_rpc.ld $(filter %.o %.a,$^) -o $@
@@ -55,5 +56,6 @@ ifeq ($(BUILD_MODE),native)
 KERNEL_AS_CPPFLAGS += -DAMD64_RPC_ELF=\"$(USER_OBJ)/port_rpc.elf\"
 $(KERNEL_OBJ)/user_rpc_embed.o: $(USER_OBJ)/port_rpc.elf
 endif
+include $(ROOT)/tests/modern/libmach.mk
 -include $(addprefix $(USER_OBJ)/,$(TEST_C:.o=.d) $(TEST_ASM:.o=.d) boot_server_start.d abi_math.d)
 endif

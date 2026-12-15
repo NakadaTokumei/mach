@@ -53,6 +53,8 @@
 #include <mach/mach_traps.h>
 #include <mach/mach_port.h>
 #include <mach/mach_interface.h>
+#include <mach_init.h>
+#undef mach_task_self
 #else
 #include <mach_init.h>
 #endif
@@ -85,13 +87,23 @@ mach_msg_destroy(msg)
     mach_msg_header_t *msg;
 {
     mach_msg_bits_t mbits = msg->msgh_bits;
+    mach_port_t task;
+#ifdef AMD64_USER_LIBMACH
+    /* Use the runtime-owned self right when initialized. Legacy trap-only
+     * clients borrow one reference and release it after cleanup. */
+    task = MACH_PORT_VALID(mach_task_self_) ? mach_task_self_ : mach_task_self();
+#else
+    task = mach_task_self();
+#endif
+    if (!MACH_PORT_VALID(task))
+        return;
 
     /*
      *	The msgh_local_port field doesn't hold a port right.
      *	The receive operation consumes the destination port right.
      */
 
-    mach_msg_destroy_port(msg->msgh_remote_port, MACH_MSGH_BITS_REMOTE(mbits));
+    mach_msg_destroy_port(task, msg->msgh_remote_port, MACH_MSGH_BITS_REMOTE(mbits));
 
     if (mbits & MACH_MSGH_BITS_COMPLEX) {
 	vm_offset_t saddr;
@@ -142,12 +154,12 @@ mach_msg_destroy(msg)
 #endif
 	    addr = is_inline ? saddr : * (vm_offset_t *) saddr;
 
-	    if (MACH_MSG_TYPE_PORT_ANY(name)) {
+	    if (MACH_MSG_TYPE_PORT_ANY(name) && addr) {
 		mach_port_t *ports = (mach_port_t *) addr;
 		mach_msg_type_number_t i;
 
 		for (i = 0; i < number; i++)
-		    mach_msg_destroy_port(*ports++, name);
+		    mach_msg_destroy_port(task, *ports++, name);
 	    }
 
 	    if (is_inline) {
@@ -155,15 +167,20 @@ mach_msg_destroy(msg)
 		saddr += length;
 	    } else {
 		if (type->msgtl_header.msgt_deallocate)
-		    mach_msg_destroy_memory(addr, length);
+		    mach_msg_destroy_memory(task, addr, length);
 		saddr += sizeof(vm_offset_t);
 	    }
 	}
     }
+#ifdef AMD64_USER_LIBMACH
+    if (task != mach_task_self_)
+        (void) mach_port_deallocate(task, task);
+#endif
 }
 
 static void
-mach_msg_destroy_port(port, type)
+mach_msg_destroy_port(task, port, type)
+    mach_port_t task;
     mach_port_t port;
     mach_msg_type_name_t type;
 {
@@ -171,37 +188,38 @@ mach_msg_destroy_port(port, type)
       case MACH_MSG_TYPE_MOVE_SEND:
       case MACH_MSG_TYPE_MOVE_SEND_ONCE:
 	/* destroy the send/send-once right */
-	(void) mach_port_deallocate(mach_task_self(), port);
+	(void) mach_port_deallocate(task, port);
 	break;
 
       case MACH_MSG_TYPE_MOVE_RECEIVE:
 	/* destroy the receive right */
-	(void) mach_port_mod_refs(mach_task_self(), port,
+	(void) mach_port_mod_refs(task, port,
 				  MACH_PORT_RIGHT_RECEIVE, -1);
 	break;
 
       case MACH_MSG_TYPE_MAKE_SEND:
 	/* create a send right and then destroy it */
-	(void) mach_port_insert_right(mach_task_self(), port,
-				      port, MACH_MSG_TYPE_MAKE_SEND);
-	(void) mach_port_deallocate(mach_task_self(), port);
+	if (mach_port_insert_right(task, port,
+				  port, MACH_MSG_TYPE_MAKE_SEND) == KERN_SUCCESS)
+	    (void) mach_port_deallocate(task, port);
 	break;
 
       case MACH_MSG_TYPE_MAKE_SEND_ONCE:
 	/* create a send-once right and then destroy it */
-	(void) mach_port_extract_right(mach_task_self(), port,
-				       MACH_MSG_TYPE_MAKE_SEND_ONCE,
-				       &port, &type);
-	(void) mach_port_deallocate(mach_task_self(), port);
+	if (mach_port_extract_right(task, port,
+				    MACH_MSG_TYPE_MAKE_SEND_ONCE,
+				    &port, &type) == KERN_SUCCESS)
+	    (void) mach_port_deallocate(task, port);
 	break;
     }
 }
 
 static void
-mach_msg_destroy_memory(addr, size)
+mach_msg_destroy_memory(task, addr, size)
+    mach_port_t task;
     vm_offset_t addr;
     vm_size_t size;
 {
-    if (size != 0)
-	(void) vm_deallocate(mach_task_self(), addr, size);
+    if (addr && size != 0)
+	(void) vm_deallocate(task, addr, size);
 }

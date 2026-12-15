@@ -94,6 +94,50 @@
 
 #include <mach.h>
 
+#ifdef AMD64_USER_LIBMACH
+/* The bootstrap supplies capabilities explicitly; there is no Unix emulator
+ * or registered-port lookup in the Phase 7.6 kernel. */
+mach_port_t mach_task_self_ = MACH_PORT_NULL;
+mach_port_t name_server_port = MACH_PORT_NULL;
+mach_port_t environment_port = MACH_PORT_NULL;
+mach_port_t service_port = MACH_PORT_NULL;
+vm_size_t vm_page_size;
+
+#undef mach_task_self
+
+int
+mach_init(void)
+{
+    mach_port_t task;
+    vm_statistics_data_t stat;
+    kern_return_t kr;
+
+    /* Startup is single-threaded. Retain exactly one self send right. */
+    if (MACH_PORT_VALID(mach_task_self_))
+        return KERN_SUCCESS;
+
+    task = mach_task_self();
+    if (!MACH_PORT_VALID(task))
+        return KERN_RESOURCE_SHORTAGE;
+
+    kr = vm_statistics(task, &stat);
+    if (kr == KERN_SUCCESS &&
+        (stat.pagesize <= 0 || (stat.pagesize & (stat.pagesize - 1))))
+        kr = KERN_FAILURE;
+    if (kr != KERN_SUCCESS) {
+        (void) mach_port_deallocate(task, task);
+        return kr;
+    }
+
+    /* Do not reset a live MIG reply port: earlier bootstrap RPCs may own it.
+     * Fork/reinitialization and per-thread reply state belong to later phases. */
+    vm_page_size = (vm_size_t) stat.pagesize;
+    mach_task_self_ = task;
+    return KERN_SUCCESS;
+}
+
+int (*mach_init_routine)(void) = mach_init;
+#else
 extern void mig_init();
 extern void mach_init_ports();
 
@@ -134,3 +178,5 @@ int		mach_init()
 }
 
 int		(*mach_init_routine)() = mach_init;
+
+#endif /* AMD64_USER_LIBMACH */

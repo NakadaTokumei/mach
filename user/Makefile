@@ -50,4 +50,5 @@ USER_LINK := $(TARGET_LD) -m elf_x86_64 -nostdlib --gc-sections --build-id=none
 DIR := $(ROOT)/user
 SUBDIRS := libmach bootstrap tests
 include $(DIR_RULES_MK)
+include $(ROOT)/user/sdk/Makefile
 endif

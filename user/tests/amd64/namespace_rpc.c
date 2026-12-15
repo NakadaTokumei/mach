@@ -6,6 +6,7 @@
 #include <mach/thread_status.h>
 #include <mach/machine/bootstrap_layout.h>
 #include <mach/notify.h>
+#include <mach/mig_errors.h>
 #include <mach/bootstrap.h>
 #include <mach/service_registry.h>
 #include "../../bootstrap/amd64/namespace.h"
@@ -85,14 +86,21 @@ unsigned int namespace_rpc_check(mach_port_t public_port, mach_port_t server_tas
     if (dispatch_one(public_port, 1000000) || dispatch_one(public_port, 6800) ||
         dispatch_one(public_port, 6800)) return 6;
     mach_port_t reply = mach_reply_port();
-    mach_msg_header_t ping = {0};
-    ping.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
-    ping.msgh_remote_port = service;
-    ping.msgh_local_port = reply;
-    ping.msgh_id = 6810;
-    if (mach_msg(&ping, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT,
-        sizeof(ping), sizeof(ping), reply, 5000, MACH_PORT_NULL) ||
-        ping.msgh_id != 6811 || mach_port_destroy(self, reply)) return 7;
+    /* Probe the generic server's error and success replies through real IPC. */
+    mig_reply_header_t ping;
+    for (unsigned i = 0; i < 2; ++i) {
+        ping = (mig_reply_header_t){0};
+        ping.Head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+        ping.Head.msgh_remote_port = service;
+        ping.Head.msgh_local_port = reply;
+        ping.Head.msgh_size = sizeof(ping.Head);
+        ping.Head.msgh_id = 6810 + i;
+        if (mach_msg(&ping.Head, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT,
+            sizeof(ping.Head), sizeof(ping), reply, 5000, MACH_PORT_NULL) ||
+            ping.Head.msgh_size != sizeof(ping) || ping.Head.msgh_id != 6910 + i ||
+            ping.RetCode != (i ? MIG_BAD_ID : KERN_SUCCESS)) return 7;
+    }
+    if (mach_port_destroy(self, reply)) return 7;
     if (task_terminate(server_task) || mach_port_deallocate(self, thread) ||
         mach_port_deallocate(self, server_task)) return 8;
     if (dispatch_one(bootstrap_notify_port(), MACH_NOTIFY_DEAD_NAME)) return 9;

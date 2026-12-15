@@ -238,6 +238,7 @@ void amd64_user_rpc_checks(void)
     amd64_console_puts("Mach user RPC: combined send/receive / port lifecycle / reply cache PASS\r\n");
     amd64_console_puts("Mach user RPC: task/thread info / VM allocate-protect-deallocate / demand IPC copy PASS\r\n");
     amd64_console_puts("Mach user RPC: unsupported interface MIG_BAD_ID / task cleanup PASS\r\n");
+    amd64_console_puts("Mach libmach: mach_init / self urefs / VM statistics / MIG allocation / message helpers PASS\r\n");
 #ifdef AMD64_VM_NATIVE_TEST
     amd64_console_puts("Mach ELF: standalone ELF / task lifecycle PASS (native model)\r\n");
 #else

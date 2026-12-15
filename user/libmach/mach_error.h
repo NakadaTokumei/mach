@@ -50,28 +50,28 @@ char		*mach_error_string(
 /*
  *	Returns a string appropriate to the error argument given
  */
-#if	c_plusplus
+#if defined(__STDC__) || defined(__cplusplus) || defined(c_plusplus)
 	mach_error_t error_value
-#endif	c_plusplus
+#endif
 				);
 
 void		mach_error(
 /*
  *	Prints an appropriate message on the standard error stream
  */
-#if	c_plusplus
+#if defined(__STDC__) || defined(__cplusplus) || defined(c_plusplus)
 	char 		*str,
 	mach_error_t	error_value
-#endif	c_plusplus
+#endif
 				);
 
 char		*mach_error_type(
 /*
  *	Returns a string with the error system, subsystem and code
 */
-#if	c_plusplus
+#if defined(__STDC__) || defined(__cplusplus) || defined(c_plusplus)
 	mach_error_t	error_value
-#endif  c_plusplus
+#endif
 				);
 
-#endif	_MACH_ERROR_
+#endif /* _MACH_ERROR_ */

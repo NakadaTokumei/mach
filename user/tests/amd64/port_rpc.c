@@ -276,6 +276,7 @@ static volatile unsigned long elf_bss_probe;
 static volatile unsigned long elf_data_probe = 0x6d616368454c4636UL;
 
 extern unsigned int device_rpc_check(mach_port_t);
+extern int libmach_rpc_check(mach_port_t);
 extern mach_port_t rpc_device_master;
 
 /* Keep the regression entry within the fixed ELF text aperture. */
@@ -484,6 +485,8 @@ __attribute__((minsize)) int port_rpc_main(void)
     if (device_step) return 180 + device_step;
     if (mach_port_deallocate(task, rpc_device_master)) return 198;
     if (mach_port_deallocate(task, thread)) return 22;
+    int libmach_result = libmach_rpc_check(task);
+    if (libmach_result) return 220 + libmach_result;
     mig_dealloc_reply_port(mig_get_reply_port());
     return 0;
 }

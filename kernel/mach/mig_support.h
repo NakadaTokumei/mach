@@ -69,7 +69,12 @@
 
 #include <mach/std_types.h>
 #include <mach/message.h>
+#if defined(AMD64_USER_LIBMACH) && !defined(KERNEL)
+#include <stddef.h>
+extern void *memcpy(void *, const void *, size_t);
+#else
 #include <sys/types.h>
+#endif
 
 #if	defined(KERNEL)
 
@@ -79,7 +84,7 @@ extern void	bcopy(const void *, void *, vm_size_t);
 #define	memcpy(_dst,_src,_len)	bcopy((_src),(_dst),(_len))
 #endif	/* defined(bcopy) */
 
-#else	/* not defined(KERNEL) */
+#elif !defined(AMD64_USER_LIBMACH)
 
 #include <strings.h>
 

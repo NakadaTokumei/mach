@@ -80,8 +80,14 @@
  *	the privileged host port and the master device port.
  */
 
+#ifndef AMD64_USER_LIBMACH
 #define mach_host_priv_self()		task_by_pid(-1)
 #define mach_master_device_port()	task_by_pid(-2)
+#else
+/* Initialize once before using the cached task right or page-size macros. */
+extern int mach_init(void);
+extern int (*mach_init_routine)(void);
+#endif
 
 /*
  *	Kernel-related ports; how a task/thread controls itself
@@ -112,7 +118,7 @@ extern	mach_port_t	service_port;
 #define SERVICE_SLOT		2
 
 #define	MACH_PORTS_SLOTS_USED	3
-#endif	MACH_INIT_SLOTS
+#endif /* MACH_INIT_SLOTS */
 
 /*
  *	Globally interesting numbers.
@@ -124,4 +130,4 @@ extern	vm_size_t	vm_page_size;
 #define trunc_page(x)	((x) &~ (vm_page_size - 1))
 #define round_page(x)	trunc_page((x) + (vm_page_size - 1))
 
-#endif	_MACH_INIT_
+#endif /* _MACH_INIT_ */

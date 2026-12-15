@@ -63,7 +63,7 @@ def main(bootstrap_path):
          'memory_object_create', 'default_pager_check', 'default_pager_serve'))
     print('amd64 bootstrap ELF64 / W^X / original MIG / no diagnostic trap: PASS (not runtime)')
     server = check_image(directory / 'boot_server.elf', 0x41000000, 0x41003000, 0x41004000,
-        ('boot_server_main', 'bootstrap_privileged_ports', 'service_lookup'), ('bootstrap_main',))
+        ('boot_server_main', 'bootstrap_privileged_ports', 'service_lookup', 'mach_msg_server'), ('bootstrap_main',))
     pager = check_image(directory / 'default_pager.elf', 0x42000000, 0x42010000, 0x42011000,
         ('service_main', 'service_startup_report', 'memory_object_default_server',
          'memory_object_server', 'memory_object_create', 'memory_object_data_write',

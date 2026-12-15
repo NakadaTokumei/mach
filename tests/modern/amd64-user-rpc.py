@@ -34,7 +34,8 @@ for name in ('device_rpc_check', 'device_open', 'device_close', 'device_read_inb
              'device_write_inband', 'device_get_status', 'device_read', 'device_write', 'device_map', '_start','port_rpc_main','mach_msg','mach_msg_trap','mig_get_reply_port',
              'mach_port_type','mach_port_allocate','mach_port_mod_refs','mach_port_destroy',
              'mach_port_deallocate','mach_port_get_refs','mach_port_request_notification','task_info','thread_info',
-             'vm_allocate','vm_protect','vm_deallocate', 'task_get_special_port',
+             'libmach_rpc_check', 'mach_init', 'vm_statistics', 'mig_allocate', 'mig_deallocate',
+             'mach_msg_send', 'mach_msg_receive', 'vm_allocate','vm_protect','vm_deallocate', 'task_get_special_port',
              'task_set_special_port', 'thread_get_special_port', 'thread_set_special_port'):
     assert 0x40000000 <= symbols[name] < 0x40006000, name
 text = (root / 'text.bin').read_bytes()

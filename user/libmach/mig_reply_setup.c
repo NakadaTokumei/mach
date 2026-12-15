@@ -67,13 +67,28 @@ mig_reply_setup(const mach_msg_header_t *request, mach_msg_header_t *reply)
 #define	InP	(request)
 #define	OutP	((mig_reply_header_t *) reply)
 
+#ifdef AMD64_USER_LIBMACH
+	/* A received request carries the reply right in its remote field,
+	 * just as the original userspace MIG server generator expects. */
+	OutP->Head.msgh_bits =
+		MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(InP->msgh_bits), 0);
+#else
 	OutP->Head.msgh_bits =
 		MACH_MSGH_BITS(MACH_MSGH_BITS_LOCAL(InP->msgh_bits), 0);
+#endif
 	OutP->Head.msgh_size = sizeof(mig_reply_header_t);
+#ifdef AMD64_USER_LIBMACH
+	OutP->Head.msgh_remote_port = InP->msgh_remote_port;
+#else
 	OutP->Head.msgh_remote_port = InP->msgh_local_port;
+#endif
 	OutP->Head.msgh_local_port  = MACH_PORT_NULL;
 	OutP->Head.msgh_seqno = 0;
+#ifdef AMD64_USER_LIBMACH
+	OutP->Head.msgh_id = (mach_msg_id_t)((natural_t)InP->msgh_id + 100);
+#else
 	OutP->Head.msgh_id = InP->msgh_id + 100;
+#endif
 
 	OutP->RetCodeType = RetCodeType;
 }

@@ -43,7 +43,7 @@
 #include <mach_error.h>
 #include <errorlib.h>
 
-static
+static void
 do_compat( org_err )
 	mach_error_t		* org_err;
 {
@@ -109,7 +109,9 @@ mach_error_string_int( err, diag )
 	*diag = TRUE;
 
 	if (system > err_max_system) return( "(?/?) unknown error system" );
-	if (sub >= errors[system].max_sub) return( errors[system].bad_sub );
+	if (sub >= errors[system].max_sub)
+		return errors[system].bad_sub ? errors[system].bad_sub :
+			"(?/?) unknown error system";
 	if (code >= errors[system].subsystem[sub].max_code) return ( NO_SUCH_ERROR );
 
 	*diag = mach_error_full_diag;

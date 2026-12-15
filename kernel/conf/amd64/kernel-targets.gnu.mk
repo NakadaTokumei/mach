@@ -10,7 +10,8 @@ KERNEL_MAKE = $(MAKE) -C $(CONFIG_DIR) -f Makefile.internal \
 # The configured graph is the sole writer of kernel and user outputs.
 # A user-only invocation builds only the requested goals. Mixed requests use
 # the normal kernel build and share one recursive make (also with -j).
-USER_GOALS := user-libmach user-rpc user-bootstrap
+USER_GOALS := user-libmach user-rpc user-bootstrap check-libmach-helpers \
+    user-sdk check-mach-sdk check-libmach-server
 CONFIG_GOALS := all user-rpc $(if $(filter 1,$(VM_BOOT_PORT_MIG)),user-bootstrap)
 ifneq ($(strip $(MAKECMDGOALS)),)
 ifeq ($(filter-out $(USER_GOALS),$(MAKECMDGOALS)),)
@@ -19,8 +20,11 @@ else
 CONFIG_GOALS := $(sort $(CONFIG_GOALS) $(filter $(USER_GOALS),$(MAKECMDGOALS)))
 endif
 endif
+ifneq ($(filter check,$(MAKECMDGOALS)),)
+CONFIG_GOALS := $(sort $(CONFIG_GOALS) check-libmach-helpers check-libmach-server check-mach-sdk)
+endif
 
-.PHONY: configured-build
+.PHONY: configured-build $(USER_GOALS)
 mach-kernel $(USER_GOALS): configured-build
 configured-build: configure $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_HEADERS)
 	$(KERNEL_MAKE) $(CONFIG_GOALS)

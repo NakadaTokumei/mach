@@ -54,6 +54,16 @@
 #include <mach/mach_types.h>
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
+#ifdef AMD64_USER_LIBMACH
+#include <mach/mach_traps.h>
+#include <mach/message.h>
+extern mach_msg_return_t mach_msg_send(mach_msg_header_t *);
+extern mach_msg_return_t mach_msg_receive(mach_msg_header_t *);
+extern void mach_msg_destroy(mach_msg_header_t *);
+extern mach_msg_return_t mach_msg_server(
+    boolean_t (*)(mach_msg_header_t *, mach_msg_header_t *),
+    mach_msg_size_t, mach_port_t);
+#endif
 #include <mach_init.h>
 
-#endif	_MACH_H_
+#endif /* _MACH_H_ */

@@ -37,7 +37,10 @@ LIBMACH_SRC := $(ROOT)/user/libmach
 LIBMACH_MD_DIR := $(LIBMACH_SRC)/$(ARCH)
 LIBMACH_RULES := $(USER_RULES) $(LIBMACH_SRC)/Makefile
 
-LIBMACH_MI_OFILES := mach_msg.o mig_support.o mig_strncpy.o mach_msg_destroy.o
+LIBMACH_MI_OFILES := mach_msg.o mig_support.o mig_strncpy.o mach_msg_destroy.o \
+    mach_init.o mach_msg_send.o mach_msg_receive.o mig_allocate.o \
+    mig_deallocate.o mig_reply_setup.o mach_error_string.o error_codes.o \
+    mach_msg_server.o
 
 include $(LIBMACH_MD_DIR)/Makefile
 
@@ -57,6 +60,8 @@ include $(RULES_MK)
 # Generated headers needed on the first build, before .d files exist.
 $(USER_OBJ)/mig_support.o: $(USER_INC)/mach/mach_port.h
 $(USER_OBJ)/mach_msg_destroy.o: $(MACH_USER_HEADERS)
+$(addprefix $(USER_OBJ)/,mach_init.o mig_allocate.o mig_deallocate.o \
+    mig_reply_setup.o mach_msg_server.o): $(MACH_USER_HEADERS)
 
 .PHONY: user-libmach
 user-libmach: $(call dir-target,$(LIBMACH_SRC))

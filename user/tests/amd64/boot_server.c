@@ -1,7 +1,6 @@
 /* Independent CPL3 service fixture. Uses only the public bootstrap right. */
-#include <mach/mach_traps.h>
-#include <mach/mach_port.h>
-#include <mach/mach_interface.h>
+#include <mach.h>
+#include <mach/mig_errors.h>
 #include <mach/task_special_ports.h>
 #include <mach/mig_support.h>
 #include <mach/bootstrap.h>
@@ -14,9 +13,30 @@ static _Noreturn void wait_forever(mach_port_t port)
         port, 0, MACH_PORT_NULL);
 }
 
+/* MIG-style echo: valid requests get a standard success reply; unknown
+ * IDs are rejected through the same common server loop. */
+static boolean_t echo_demux(mach_msg_header_t *request, mach_msg_header_t *reply)
+{
+    mig_reply_header_t *result = (mig_reply_header_t *)reply;
+    mig_reply_setup(request, reply);
+    if (request->msgh_id != 6810) {
+        result->RetCode = MIG_BAD_ID;
+        return FALSE;
+    }
+    if (request->msgh_size != sizeof(*request) ||
+        (request->msgh_bits & MACH_MSGH_BITS_COMPLEX) ||
+        MACH_MSGH_BITS_REMOTE(request->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) {
+        result->RetCode = MIG_BAD_ARGUMENTS;
+        return TRUE;
+    }
+    result->RetCode = KERN_SUCCESS;
+    return TRUE;
+}
+
 _Noreturn void boot_server_main(mach_port_t receive)
 {
     mig_init(0);
+    if (mach_init()) wait_forever(receive);
     mach_port_t self = mach_task_self(), bootstrap, host, device, service;
     service_name_t name = "test.echo";
     service_name_t missing = "test.absent";
@@ -25,15 +45,6 @@ _Noreturn void boot_server_main(mach_port_t receive)
         service_lookup(bootstrap, missing, &service) != KERN_INVALID_NAME ||
         service_lookup(bootstrap, name, &service) || service != receive ||
         mach_port_deallocate(self, service)) wait_forever(receive);
-    mach_msg_header_t request = {0};
-    if (mach_msg(&request, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(request),
-        receive, 5000, MACH_PORT_NULL) || request.msgh_id != 6810 ||
-        MACH_MSGH_BITS_REMOTE(request.msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE)
-        wait_forever(receive);
-    mach_msg_header_t reply = {0};
-    reply.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
-    reply.msgh_remote_port = request.msgh_remote_port;
-    reply.msgh_id = 6811;
-    (void)mach_msg(&reply, MACH_SEND_MSG, sizeof(reply), 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+    (void)mach_msg_server(echo_demux, 512, receive);
     wait_forever(receive);
 }

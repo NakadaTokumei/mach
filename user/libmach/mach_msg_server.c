@@ -61,6 +61,103 @@
 #include <mach/message.h>
 #include <mach/mig_errors.h>
 
+#ifdef AMD64_USER_LIBMACH
+#include <mach.h>
+#include <mach/mig_support.h>
+
+/* Freestanding version of the original server loop. A demux must follow
+ * the MIG reply/ownership convention and fit its reply in max_size bytes.
+ * Separate send and receive operations make the ownership transition
+ * explicit, including a receive error after a successful send. */
+mach_msg_return_t
+mach_msg_server(boolean_t (*demux)(mach_msg_header_t *, mach_msg_header_t *),
+                mach_msg_size_t max_size, mach_port_t rcv_name)
+{
+    vm_address_t request_addr = 0, reply_addr = 0;
+    mig_reply_header_t *request, *reply;
+    mach_msg_return_t mr;
+
+    if (!demux || max_size < sizeof(mig_reply_header_t) ||
+        !MACH_PORT_VALID(rcv_name))
+        return KERN_INVALID_ARGUMENT;
+    mr = mach_init();
+    if (mr != KERN_SUCCESS)
+        return mr;
+    /* mach_msg_size_t is 32-bit; VM sizes are 64-bit on AMD64. */
+    mig_allocate(&request_addr, max_size);
+    if (!request_addr)
+        return KERN_RESOURCE_SHORTAGE;
+    mig_allocate(&reply_addr, max_size);
+    if (!reply_addr) {
+        mr = KERN_RESOURCE_SHORTAGE;
+        goto out;
+    }
+    request = (mig_reply_header_t *)request_addr;
+    reply = (mig_reply_header_t *)reply_addr;
+
+    for (;;) {
+        mr = mach_msg(&request->Head, MACH_RCV_MSG, 0, max_size,
+                      rcv_name, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+        if (mr == MACH_RCV_TOO_LARGE)
+            continue; /* Without MACH_RCV_LARGE the kernel destroys it. */
+        if ((mr & ~MACH_MSG_MASK) == MACH_RCV_BODY_ERROR) {
+            mach_msg_destroy(&request->Head);
+            continue;
+        }
+        if (mr != MACH_MSG_SUCCESS)
+            break;
+
+        /* A generated demux initializes the reply even for MIG_BAD_ID. */
+        mig_reply_setup(&request->Head, &reply->Head);
+        reply->RetCode = MIG_BAD_ID;
+        (void) demux(&request->Head, &reply->Head);
+        if (reply->RetCode == MIG_NO_REPLY)
+            continue; /* The demux took ownership of the request. */
+        if (reply->RetCode == MIG_DESTROY_REQUEST) {
+            mach_msg_destroy(&request->Head);
+            continue;
+        }
+        if (reply->RetCode != KERN_SUCCESS) {
+            /* Keep the request's reply right for the error response. */
+            request->Head.msgh_remote_port = MACH_PORT_NULL;
+            mach_msg_destroy(&request->Head);
+        }
+        if (reply->Head.msgh_size < sizeof(mig_reply_header_t) ||
+            reply->Head.msgh_size > max_size) {
+            mr = KERN_INVALID_ARGUMENT; /* Broken demux contract. */
+            break;
+        }
+        if (reply->Head.msgh_remote_port == MACH_PORT_NULL) {
+            if (reply->Head.msgh_bits & MACH_MSGH_BITS_COMPLEX)
+                mach_msg_destroy(&reply->Head);
+            continue;
+        }
+
+        /* Only send-once replies are guaranteed not to block. */
+        mr = mach_msg(&reply->Head, MACH_SEND_MSG |
+                      (MACH_MSGH_BITS_REMOTE(reply->Head.msgh_bits) ==
+                       MACH_MSG_TYPE_MOVE_SEND_ONCE ? 0 : MACH_SEND_TIMEOUT),
+                      reply->Head.msgh_size, 0, MACH_PORT_NULL, 0,
+                      MACH_PORT_NULL);
+        if (mr == MACH_MSG_SUCCESS)
+            continue;
+        if (mr == MACH_SEND_INVALID_DEST ||
+            (mr & ~MACH_MSG_MASK) == MACH_SEND_TIMED_OUT) {
+            mach_msg_destroy(&reply->Head);
+            continue;
+        }
+        /* Other errors indicate an invalid reply or a failed pseudo-copyout.
+         * The original interface does not retry these errors. */
+        break;
+    }
+    mig_deallocate(reply_addr, max_size);
+out:
+    mig_deallocate(request_addr, max_size);
+    return mr;
+}
+
+#else /* Original hosted implementation. */
+
 extern void *malloc(unsigned int);
 
 /*
@@ -166,3 +263,5 @@ mach_msg_server(demux, max_size, rcv_name)
 	}
     }
 }
+
+#endif /* AMD64_USER_LIBMACH */
