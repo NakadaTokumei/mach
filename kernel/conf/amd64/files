@@ -19,6 +19,7 @@ amd64/vm_boot_support.c                  standard
 amd64/ipc_boot_checks.c                  standard
 amd64/ipc_boot_support.c                 standard
 amd64/sched_mach.c                       standard
+amd64/user_context.c                     standard
 amd64/sched_boot.c                       standard
 amd64/sched_services.c                   standard
 amd64/irq.c                             standard

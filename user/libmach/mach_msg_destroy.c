@@ -49,7 +49,13 @@
 
 #include <mach/port.h>
 #include <mach/message.h>
+#ifdef AMD64_USER_LIBMACH
+#include <mach/mach_traps.h>
+#include <mach/mach_port.h>
+#include <mach/mach_interface.h>
+#else
 #include <mach_init.h>
+#endif
 
 static void mach_msg_destroy_port();
 static void mach_msg_destroy_memory();
@@ -106,6 +112,12 @@ mach_msg_destroy(msg)
 	    type = (mach_msg_type_long_t *) saddr;
 	    is_inline = type->msgtl_header.msgt_inline;
 	    if (type->msgtl_header.msgt_longform) {
+#ifdef AMD64_USER_LIBMACH
+		    if (saddr != ptr_align(saddr)) {
+			saddr = ptr_align(saddr);
+			continue;
+		    }
+#endif
 		    name = type->msgtl_name;
 		    size = type->msgtl_size;
 		    number = type->msgtl_number;
@@ -125,6 +137,9 @@ mach_msg_destroy(msg)
 	    /* calculate length of data in bytes, rounding up to ints */
 	    length = ((((number * size) + 7) >> 3) + 3) &~ 3;
 
+#ifdef AMD64_USER_LIBMACH
+	    if (!is_inline) saddr = ptr_align(saddr);
+#endif
 	    addr = is_inline ? saddr : * (vm_offset_t *) saddr;
 
 	    if (MACH_MSG_TYPE_PORT_ANY(name)) {

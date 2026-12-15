@@ -1,0 +1,16 @@
+#ifndef MACH_AMD64_BOOTSTRAP_LAYOUT_H
+#define MACH_AMD64_BOOTSTRAP_LAYOUT_H
+/* Fixed addresses for the initial static images. All tasks have independent
+ * address spaces, and the page below each stack is left unmapped. */
+#define BOOTSTRAP_STACK_BASE 0x40012000UL
+#define BOOTSTRAP_STACK_TOP  0x40016000UL
+#define BOOT_SERVER_ENTRY    0x41000000UL
+#define BOOT_SERVER_STACK    0x41005000UL
+#define BOOT_SERVER_TOP      0x41009000UL
+#define DEFAULT_PAGER_ENTRY  0x42000000UL
+#define DEFAULT_PAGER_STACK  0x42012000UL
+#define DEFAULT_PAGER_TOP    0x42016000UL
+#define EXCEPTION_SERVER_ENTRY 0x43000000UL
+#define EXCEPTION_SERVER_STACK 0x43012000UL
+#define EXCEPTION_SERVER_TOP   0x43016000UL
+#endif

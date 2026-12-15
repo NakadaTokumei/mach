@@ -1,5 +1,6 @@
 /* AMD64 UP thread context and task address-space selection. */
 #include <machine/thread.h>
+#include <machine/user_context.h>
 #include <machine/descriptor.h>
 #include <machine/mach_pmap.h>
 #include <kern/thread.h>
@@ -20,6 +21,7 @@ static struct amd64_context boot_context;
 
 void pcb_module_init(void)
 {
+    amd64_user_context_init();
     pcb_zone = zinit(sizeof(struct pcb), THREAD_MAX * sizeof(struct pcb),
         PAGE_SIZE, FALSE, "amd64 pcb");
 }
@@ -29,6 +31,7 @@ void pcb_init(thread_t thread)
     if (!thread->pcb)
         amd64_vm_boot_fail("pcb allocation");
     *thread->pcb = (struct pcb){0};
+    amd64_user_context_reset(thread->pcb);
 }
 void pcb_terminate(thread_t thread)
 {
@@ -81,7 +84,9 @@ thread_t switch_context(thread_t old, continuation_t continuation, thread_t next
         ++old->pcb->preemptions;
     old->swap_func = continuation;
     previous_thread = old;
+    amd64_user_context_save(old->pcb);
     select_context(next);
+    amd64_user_context_restore(next->pcb);
     amd64_context_switch(&old->pcb->kernel_context, &next->pcb->kernel_context);
     return previous_thread;
 }
@@ -89,6 +94,7 @@ _Noreturn void amd64_launch_thread(thread_t next)
 {
     previous_thread = THREAD_NULL;
     select_context(next);
+    amd64_user_context_restore(next->pcb);
     amd64_context_switch(&boot_context, &next->pcb->kernel_context);
     context_returned();
 }

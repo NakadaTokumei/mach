@@ -278,7 +278,8 @@ static volatile unsigned long elf_data_probe = 0x6d616368454c4636UL;
 extern unsigned int device_rpc_check(mach_port_t);
 extern mach_port_t rpc_device_master;
 
-int port_rpc_main(void)
+/* Keep the regression entry within the fixed ELF text aperture. */
+__attribute__((minsize)) int port_rpc_main(void)
 {
     if (elf_bss_probe || elf_data_probe != 0x6d616368454c4636UL) return 24;
     elf_bss_probe = elf_data_probe;
@@ -360,6 +361,30 @@ int port_rpc_main(void)
     count = AMD64_THREAD_STATE_COUNT;
     if (thread_get_state(child_thread, AMD64_THREAD_STATE, (thread_state_t)&readback, &count) ||
         count != AMD64_THREAD_STATE_COUNT || readback.rip != state.rip || readback.rsp != state.rsp) return 38;
+    /* Phase 7.6: original MIG scalar state array, not a native PCB cast. */
+    {
+        struct amd64_float_state fp;
+        count = AMD64_FLOAT_STATE_COUNT;
+        if (thread_get_state(child_thread, AMD64_FLOAT_STATE, (thread_state_t)&fp, &count) ||
+            count != AMD64_FLOAT_STATE_COUNT || fp.control != 0x037f || fp.mxcsr != 0x1f80) return 170;
+        fp.mxcsr |= 0x80000000U;
+        if (thread_set_state(child_thread, AMD64_FLOAT_STATE, (thread_state_t)&fp,
+            AMD64_FLOAT_STATE_COUNT) != KERN_INVALID_ARGUMENT) return 171;
+        fp.mxcsr = 0x1f80;
+        fp.xmm[15][0] = 0x5a;
+        if (thread_set_state(child_thread, AMD64_FLOAT_STATE, (thread_state_t)&fp,
+            AMD64_FLOAT_STATE_COUNT) || thread_get_state(child_thread, AMD64_FLOAT_STATE,
+            (thread_state_t)&fp, &count) || fp.xmm[15][0] != 0x5a) return 172;
+        mach_port_t self_thread = mach_thread_self();
+        struct amd64_tls_state tls = { 0x40006000 };
+        count = AMD64_TLS_STATE_COUNT;
+        if (thread_set_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, count) ||
+            thread_get_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, &count) ||
+            tls.fs_base != 0x40006000) return 173;
+        tls.fs_base = 0;
+        if (thread_set_state(self_thread, AMD64_TLS_STATE, (thread_state_t)&tls, count) ||
+            mach_port_deallocate(task, self_thread)) return 174;
+    }
     /* Phase 7.2 preflight: exercise the original task exception special
      * port RPC before wiring the AMD64 exception delivery path. The child
      * is disposable; do not change the parent exception port. */
@@ -389,6 +414,30 @@ int port_rpc_main(void)
             selected != MACH_PORT_NULL) return 152;
         if (mach_port_get_refs(task, bootstrap, MACH_PORT_RIGHT_SEND, &after) ||
             after != before) return 149;
+    }
+    /* Supervisor allocates a service endpoint in an independent namespace,
+     * extracts a send right and then proves the local insert/merge path. */
+    {
+        mach_port_t remote, send, local;
+        mach_msg_type_name_t disposition;
+        if (mach_port_allocate(child, MACH_PORT_RIGHT_RECEIVE, &remote) ||
+            mach_port_extract_right(child, remote, MACH_MSG_TYPE_MAKE_SEND,
+                &send, &disposition) || disposition != MACH_MSG_TYPE_PORT_SEND ||
+            mach_port_type(task, send, &type) || type != MACH_PORT_TYPE_SEND) return 160;
+        /* A supervisor has only a send right to an independent pager.
+         * Copyin must reach the host privilege check, not require a local
+         * receive right. A denied registration must preserve the send uref. */
+        mach_port_t host = mach_host_self(), manager = send;
+        kern_return_t kr = vm_set_default_memory_manager(host, &manager);
+        if (kr != KERN_INVALID_HOST) return 0x60000000 | (unsigned)kr;
+        if (manager != send ||
+            mach_port_get_refs(task, send, MACH_PORT_RIGHT_SEND, &refs) || refs != 1 ||
+            mach_port_deallocate(task, host) || mach_port_deallocate(task, send) ||
+            mach_port_destroy(child, remote)) return 162;
+        if (mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &local) ||
+            mach_port_insert_right(task, local, local, MACH_MSG_TYPE_MAKE_SEND) ||
+            mach_port_get_refs(task, local, MACH_PORT_RIGHT_SEND, &refs) || refs != 1 ||
+            mach_port_destroy(task, local)) return 161;
     }
     if (thread_terminate(child_thread) || task_terminate(child)) return 39;
     if (mach_port_deallocate(task, child_thread) || mach_port_deallocate(task, child)) return 40;

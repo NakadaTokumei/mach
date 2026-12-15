@@ -78,7 +78,7 @@ check-mach-bootstrap: check-mach-user-elf
 	@test "$(VM_BOOT_PORT_MIG)" = 1 || { echo "bootstrap requires VM_BOOT_PORT_MIG=1"; exit 1; }
 	$(PYTHON) $(ROOT)/tests/modern/amd64-bootstrap.py $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf
 run-bootstrap: check-mach-bootstrap
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf -append mach-bootstrap
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.bundle -append mach-bootstrap
 
 .PHONY: check-mach-ool check-mach-ool-native
 check-mach-ool: check-mach-bootstrap
@@ -109,4 +109,10 @@ $(ATA_FIXTURE): $(ROOT)/tests/modern/ata-fixture.py
 	$(PYTHON) $< $@
 .PHONY: run-bootstrap-ata
 run-bootstrap-ata: check-mach-bootstrap $(ATA_FIXTURE)
-	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -drive file=$(ATA_FIXTURE),format=raw,if=ide,index=0,snapshot=on -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.elf -append mach-bootstrap
+	$(QEMU) $(QEMU_FLAGS) $(QEMU_EXTRA) -drive file=$(ATA_FIXTURE),format=raw,if=ide,index=0,snapshot=on -kernel $(VM_BOOT_MB) -initrd $(KERNEL_IMAGE_DIR)/user-rpc/bootstrap.bundle -append mach-bootstrap
+
+# Phase 7.6: state validation in the Linux model; actual x87/SSE2/TLS
+# switching is exercised by the two CPL3 workers in run-bootstrap.
+.PHONY: check-mach-abi check-mach-abi-native
+check-mach-abi: check-mach-bootstrap
+check-mach-abi-native: check-mach-bootstrap-native

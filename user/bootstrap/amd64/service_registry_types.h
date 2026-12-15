@@ -1,0 +1,5 @@
+#ifndef MACH_SERVICE_REGISTRY_TYPES_H
+#define MACH_SERVICE_REGISTRY_TYPES_H
+#define SERVICE_NAME_LENGTH 32
+typedef char service_name_t[SERVICE_NAME_LENGTH];
+#endif

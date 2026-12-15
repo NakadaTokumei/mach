@@ -3,6 +3,7 @@
 
 Each omitted routine occupies exactly one original slot via `skip;`. Preserve
 preprocessor branches and all type definitions; use the original MIG compiler.
+Adapt only the default-manager input disposition for the split pager.
 """
 import re
 import sys
@@ -26,7 +27,8 @@ profiles = {
     'memory_object_default': {'memory_object_create', 'memory_object_data_initialize'},
     'mach_port': {'mach_port_type', 'mach_port_allocate', 'mach_port_destroy',
                   'mach_port_deallocate', 'mach_port_get_refs', 'mach_port_mod_refs',
-                  'mach_port_request_notification', 'mach_port_move_member'},
+                  'mach_port_request_notification', 'mach_port_move_member',
+                  'mach_port_insert_right', 'mach_port_extract_right'},
 }
 source, output = map(Path, sys.argv[1:3])
 allowed = profiles[source.stem]
@@ -37,7 +39,16 @@ def select(match):
     name = match.group(2)
     if name in allowed:
         found.add(name)
-        return match.group(0)
+        declaration = match.group(0)
+        if name == 'vm_set_default_memory_manager':
+            # The supervisor holds a send right to the pager's receive port.
+            # MAKE_SEND would require owning that receive right locally.
+            # Both dispositions arrive at the kernel as PORT_SEND; keep the
+            # original message ID, layout, reply and host_priv_t conversion.
+            assert declaration.count('mach_port_make_send_t') == 1
+            declaration = declaration.replace('mach_port_make_send_t',
+                                              'mach_port_copy_send_t')
+        return declaration
     return f'skip; /* AMD64 bring-up: {name} */'
 
 text = pattern.sub(select, source.read_text())

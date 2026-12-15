@@ -1,6 +1,8 @@
-/* Native integer register state. No FP/SIMD or TLS yet. */
+/* Native integer, floating-point and TLS thread state. */
 #include <machine/cpu.h>
 #include <machine/user.h>
+#include <machine/user_context.h>
+#include <machine/machspl.h>
 #include <machine/mach_pmap.h>
 #include <kern/thread.h>
 #include <kern/task.h>
@@ -27,8 +29,19 @@ kern_return_t thread_setstatus(thread_t thread, int flavor,
     thread_state_t state, natural_t count)
 {
     if (!thread || !thread->pcb || !thread->task ||
-        thread->task->map == kernel_map || !state ||
-        flavor != AMD64_THREAD_STATE || count != AMD64_THREAD_STATE_COUNT)
+        thread->task->map == kernel_map || !state)
+        return KERN_INVALID_ARGUMENT;
+    if (flavor == AMD64_TLS_STATE && thread == current_thread()) {
+        spl_t level = splsched();
+        kern_return_t kr = amd64_user_context_set(thread->pcb, flavor, state, count);
+        if (kr == KERN_SUCCESS)
+            amd64_user_tls_restore(thread->pcb);
+        splx(level);
+        return kr;
+    }
+    if (flavor == AMD64_FLOAT_STATE || flavor == AMD64_TLS_STATE)
+        return amd64_user_context_set(thread->pcb, flavor, state, count);
+    if (flavor != AMD64_THREAD_STATE || count != AMD64_THREAD_STATE_COUNT)
         return KERN_INVALID_ARGUMENT;
     const struct amd64_thread_state *s = (const void *)state;
     if (!valid_state(s))
@@ -50,11 +63,25 @@ kern_return_t thread_getstatus(thread_t thread, int flavor,
     if (!thread || !thread->pcb || !state || !count)
         return KERN_INVALID_ARGUMENT;
     if (flavor == THREAD_STATE_FLAVOR_LIST) {
-        if (*count < 1)
+        if (*count < 3)
             return KERN_INVALID_ARGUMENT;
         state[0] = AMD64_THREAD_STATE;
-        *count = 1;
+        state[1] = AMD64_FLOAT_STATE;
+        state[2] = AMD64_TLS_STATE;
+        *count = 3;
         return KERN_SUCCESS;
+    }
+    if (flavor == AMD64_FLOAT_STATE || flavor == AMD64_TLS_STATE) {
+        if (!thread->task || thread->task->map == kernel_map)
+            return KERN_INVALID_ARGUMENT;
+        if (flavor == AMD64_TLS_STATE && thread == current_thread()) {
+            spl_t level = splsched();
+            amd64_user_tls_save(thread->pcb);
+            kern_return_t kr = amd64_user_context_get(thread->pcb, flavor, state, count);
+            splx(level);
+            return kr;
+        }
+        return amd64_user_context_get(thread->pcb, flavor, state, count);
     }
     if (flavor != AMD64_THREAD_STATE || *count < AMD64_THREAD_STATE_COUNT ||
         !thread->pcb->user_state_valid)

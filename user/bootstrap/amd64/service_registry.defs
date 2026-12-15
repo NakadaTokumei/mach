@@ -1,0 +1,11 @@
+/* Local bootstrap namespace extension. The historical bootstrap.defs is
+ * unchanged; these are separate RPC IDs, not a CMU or Darwin ABI. */
+subsystem service_registry 6800;
+#include <mach/std_types.defs>
+import <mach/service_registry_types.h>;
+ServerPrefix do_;
+type service_name_t = (MACH_MSG_TYPE_STRING_C, 8*32);
+routine service_lookup(
+    bootstrap : mach_port_t;
+    name : service_name_t;
+    out service : mach_port_t);

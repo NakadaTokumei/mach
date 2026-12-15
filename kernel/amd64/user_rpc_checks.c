@@ -221,7 +221,9 @@ void amd64_user_rpc_checks(void)
 #else
     amd64_console_puts("Mach user RPC: CPL3 original libmach / generated MIG C client PASS\r\n");
 #endif
-    amd64_console_puts("Mach bootstrap: special port inheritance / inline rights / task-thread MIG PASS\r\n");
+    amd64_console_puts("Mach amd64: original MIG floating-point state / self TLS PASS\r\n");
+    amd64_console_puts("Mach bootstrap: special port inheritance / inline rights / task-thread MIG PASS (including insert/extract)\r\n");
+    amd64_console_puts("Mach default pager: remote send right / host privilege rejection / uref preservation PASS\r\n");
     amd64_console_puts("Mach exception: task/thread special port set / replace / clear / urefs PASS\r\n");
     amd64_console_puts("Mach IPC: C libmach partial OOL / send-right array PASS\r\n");
     amd64_console_puts("Mach IPC: long inline / timeout pseudo-copyout / large receive / invalid buffer cleanup PASS\r\n");

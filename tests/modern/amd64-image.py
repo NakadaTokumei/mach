@@ -152,6 +152,12 @@ if '--user-entry' in sys.argv:
     probe_end, _ = symbols['amd64_user_probe_end']
     assert 0 < probe_end - probe_start <= 4096
     print('amd64 user entry / register state / probe symbols: PASS (not runtime)')
+    for name in ('amd64_user_context_init', 'amd64_user_context_reset',
+                 'amd64_user_context_save', 'amd64_user_context_restore',
+                 'amd64_user_context_get', 'amd64_user_context_set',
+                 'amd64_user_tls_save', 'amd64_user_tls_restore'):
+        assert symbols[name][1] > 0, name
+    print('amd64 x87 / SSE2 / FS TLS context symbols: PASS (not runtime)')
 
 if '--user-traps' in sys.argv:
     for name in ('amd64_trap_mach_gate', 'amd64_mach_trap', 'amd64_mach_trap_call',

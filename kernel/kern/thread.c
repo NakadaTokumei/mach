@@ -1873,6 +1873,14 @@ kern_return_t thread_get_state(
 {
 	kern_return_t		ret;
 
+#if defined(amd64)
+	/* The AMD64 TLS flavor also supports the running caller. The
+	 * machine-dependent implementation updates the live FS base at splsched.
+	 * Preserve the original self-state restriction for all other flavors. */
+	if (thread != THREAD_NULL && thread == current_thread() &&
+	    flavor == AMD64_TLS_STATE)
+		return thread_getstatus(thread, flavor, old_state, old_state_count);
+#endif
 	if (thread == THREAD_NULL || thread == current_thread()) {
 		return KERN_INVALID_ARGUMENT;
 	}
@@ -1897,6 +1905,11 @@ kern_return_t thread_set_state(
 {
 	kern_return_t		ret;
 
+#if defined(amd64)
+	if (thread != THREAD_NULL && thread == current_thread() &&
+	    flavor == AMD64_TLS_STATE)
+		return thread_setstatus(thread, flavor, new_state, new_state_count);
+#endif
 	if (thread == THREAD_NULL || thread == current_thread()) {
 		return KERN_INVALID_ARGUMENT;
 	}

@@ -440,10 +440,42 @@ void amd64_user_checks(void)
         AMD64_THREAD_STATE_COUNT - 1) == KERN_INVALID_ARGUMENT, "reject short user state");
     require(thread_set_state(user_thread, AMD64_THREAD_STATE, (natural_t *)&state,
         AMD64_THREAD_STATE_COUNT) == KERN_SUCCESS, "set user state");
-    natural_t count = 1, flavor = 0;
-    require(thread_get_state(user_thread, THREAD_STATE_FLAVOR_LIST, &flavor,
-        &count) == KERN_SUCCESS && count == 1 && flavor == AMD64_THREAD_STATE,
+    natural_t count = 3, flavors[3];
+    require(thread_get_state(user_thread, THREAD_STATE_FLAVOR_LIST, flavors,
+        &count) == KERN_SUCCESS && count == 3 && flavors[0] == AMD64_THREAD_STATE &&
+        flavors[1] == AMD64_FLOAT_STATE && flavors[2] == AMD64_TLS_STATE,
         "user state flavor list");
+    struct amd64_float_state fp = {0};
+    count = AMD64_FLOAT_STATE_COUNT;
+    require(thread_get_state(user_thread, AMD64_FLOAT_STATE, (natural_t *)&fp,
+        &count) == KERN_SUCCESS && count == AMD64_FLOAT_STATE_COUNT &&
+        fp.control == 0x037f && fp.mxcsr == 0x1f80 && fp.tag == 0,
+        "initial floating-point state");
+    fp.mxcsr |= 0x80000000U;
+    require(thread_set_state(user_thread, AMD64_FLOAT_STATE, (natural_t *)&fp,
+        AMD64_FLOAT_STATE_COUNT) == KERN_INVALID_ARGUMENT, "reject reserved MXCSR bits");
+    fp.mxcsr = 0x1f80;
+    fp.xmm[15][0] = 0x5a;
+    fp.reserved[0] = 0xff;
+    require(thread_set_state(user_thread, AMD64_FLOAT_STATE, (natural_t *)&fp,
+        AMD64_FLOAT_STATE_COUNT - 1) == KERN_INVALID_ARGUMENT &&
+        thread_set_state(user_thread, AMD64_FLOAT_STATE, (natural_t *)&fp,
+            AMD64_FLOAT_STATE_COUNT) == KERN_SUCCESS, "set floating-point state");
+    require(thread_get_state(user_thread, AMD64_FLOAT_STATE, (natural_t *)&fp,
+        &count) == KERN_SUCCESS && fp.xmm[15][0] == 0x5a && fp.reserved[0] == 0,
+        "floating-point state roundtrip and reserved bytes");
+    struct amd64_tls_state tls = { VM_MAX_ADDRESS };
+    require(thread_set_state(user_thread, AMD64_TLS_STATE, (natural_t *)&tls,
+        AMD64_TLS_STATE_COUNT) == KERN_INVALID_ARGUMENT, "reject invalid TLS base");
+    tls.fs_base = stack_va;
+    require(thread_set_state(user_thread, AMD64_TLS_STATE, (natural_t *)&tls,
+        AMD64_TLS_STATE_COUNT) == KERN_SUCCESS, "set TLS base");
+    count = AMD64_TLS_STATE_COUNT;
+    tls.fs_base = 0;
+    require(thread_get_state(user_thread, AMD64_TLS_STATE, (natural_t *)&tls,
+        &count) == KERN_SUCCESS && count == AMD64_TLS_STATE_COUNT &&
+        tls.fs_base == stack_va, "TLS base roundtrip");
+    amd64_console_puts("Mach amd64: float / TLS state validation PASS\r\n");
     count = AMD64_THREAD_STATE_COUNT;
     struct amd64_thread_state readback = {0};
     require(thread_get_state(user_thread, AMD64_THREAD_STATE, (natural_t *)&readback,

@@ -4,11 +4,15 @@
 #include <machine/context.h>
 #include <machine/trap.h>
 #include <mach/machine/vm_types.h>
+#include <mach/machine/thread_status.h>
 
 /* User trap-frame storage and active kernel context. */
 struct pcb {
     struct amd64_trap_frame user_state;
     struct amd64_context kernel_context;
+    /* Zones guarantee word alignment, not the 16-byte FXSAVE alignment. */
+    unsigned char fp_storage[sizeof(struct amd64_float_state) + 15];
+    natural_t fs_base;
     unsigned int user_state_valid;
     unsigned long user_ast_requests;
     unsigned long user_page_faults;
