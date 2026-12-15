@@ -7,8 +7,23 @@ KERNEL_MAKE = $(MAKE) -C $(CONFIG_DIR) -f Makefile.internal \
     OUT=$(OUT) ARCH=$(ARCH) CONFIG=$(CONFIG) VM_BOOT_PORT_MIG=$(VM_BOOT_PORT_MIG)
 
 .PHONY: mach-kernel kernel kernel_only kernel-only check-mach-vm check-mach-ipc run-kernel
-mach-kernel: configure $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_HEADERS)
-	$(KERNEL_MAKE) all user-rpc $(if $(filter 1,$(VM_BOOT_PORT_MIG)),user-bootstrap)
+# The configured graph is the sole writer of kernel and user outputs.
+# A user-only invocation builds only the requested goals. Mixed requests use
+# the normal kernel build and share one recursive make (also with -j).
+USER_GOALS := user-libmach user-rpc user-bootstrap
+CONFIG_GOALS := all user-rpc $(if $(filter 1,$(VM_BOOT_PORT_MIG)),user-bootstrap)
+ifneq ($(strip $(MAKECMDGOALS)),)
+ifeq ($(filter-out $(USER_GOALS),$(MAKECMDGOALS)),)
+CONFIG_GOALS := $(MAKECMDGOALS)
+else
+CONFIG_GOALS := $(sort $(CONFIG_GOALS) $(filter $(USER_GOALS),$(MAKECMDGOALS)))
+endif
+endif
+
+.PHONY: configured-build
+mach-kernel $(USER_GOALS): configured-build
+configured-build: configure $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_HEADERS)
+	$(KERNEL_MAKE) $(CONFIG_GOALS)
 kernel kernel_only kernel-only: mach-kernel
 check-mach-vm: mach-kernel
 	$(PYTHON) $(ROOT)/tests/modern/amd64-image.py $(VM_BOOT_ELF) $(VM_BOOT_MB) --vm-bootstrap --ipc-bootstrap --scheduler --scheduler-services --hardware-clock --preemption --task-vm --user-entry --user-traps --user-faults $(if $(filter 1,$(VM_BOOT_PORT_MIG)),--port-mig --user-rpc)
@@ -63,16 +78,12 @@ check-mach-user-rpc: check-mach-user-faults
 check-mach-user-rpc-native: check-mach-user-faults-native
 
 .PHONY: user-libmach user-rpc
-user-libmach user-rpc: configure $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_HEADERS)
-	$(KERNEL_MAKE) $@
 
 .PHONY: check-mach-user-elf check-mach-user-elf-native
 check-mach-user-elf: check-mach-user-rpc
 check-mach-user-elf-native: check-mach-user-rpc-native
 
 .PHONY: user-bootstrap run-bootstrap check-mach-bootstrap check-mach-bootstrap-native
-user-bootstrap: configure $(HOST_BIN)/mig $(HOST_BIN)/migcom | $(TARGET_HEADERS)
-	$(KERNEL_MAKE) user-bootstrap
 check-mach-bootstrap-native: check-mach-user-elf-native
 check-mach-bootstrap: check-mach-user-elf
 	@test "$(VM_BOOT_PORT_MIG)" = 1 || { echo "bootstrap requires VM_BOOT_PORT_MIG=1"; exit 1; }

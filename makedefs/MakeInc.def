@@ -1,0 +1,37 @@
+# Paths and configuration.
+ROOT := $(abspath $(dir $(realpath $(lastword $(MAKEFILE_LIST))))/..)
+OUT ?= $(ROOT)/out
+override OUT := $(abspath $(OUT))
+ARCH ?= amd64
+HOST := $(OUT)/host/$(ARCH)
+OBJ := $(OUT)/$(ARCH)
+KERNEL := $(ROOT)/kernel
+TARGET_INC := $(OBJ)/include
+
+ifeq ($(ARCH),amd64)
+TARGET_TRIPLE ?= x86_64-unknown-none-elf
+CONFIG ?= AMD64
+else ifeq ($(ARCH),i386)
+TARGET_TRIPLE ?= i386-unknown-none-elf
+CONFIG ?= STD+at+com+hd+fd+ipc_compat
+else
+$(error Unsupported ARCH=$(ARCH))
+endif
+
+HOST_BIN := $(HOST)/bin
+CONF := $(KERNEL)/conf
+CONFIG_DIR := $(OBJ)/config/$(CONFIG)
+CONFIG_INPUT := $(CONFIG_DIR)/$(CONFIG)
+CONFIG_MANIFEST := $(CONFIG_DIR)/Makefile.internal
+TARGET_HEADERS := $(TARGET_INC)/machine $(TARGET_INC)/mach/machine
+
+RULES_MK := $(ROOT)/makedefs/MakeInc.rule
+CONFIG_RULES_MK := $(ROOT)/makedefs/MakeInc.config
+DIR_RULES_MK := $(ROOT)/makedefs/MakeInc.dir
+HEADER_RULES_MK := $(ROOT)/makedefs/MakeInc.header
+
+# Synthetic directory targets cannot be mistaken for existing source directories.
+dir-target = $(patsubst $(ROOT)%,build-dir%,$(1))
+MAKE_DEFS := $(ROOT)/Makeconf $(ROOT)/makedefs/MakeInc.def \
+    $(ROOT)/makedefs/MakeInc.cmd $(RULES_MK)
+export ARCH CONFIG OUT

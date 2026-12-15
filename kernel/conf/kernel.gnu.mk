@@ -26,7 +26,7 @@ $(error Unsupported objects in config: $(filter-out $(COBJS) $(SOBJS),$(SELECTED
 endif
 SELECTED_OBJS := $(filter-out $(KERNEL_EXCLUDED),$(SELECTED_OBJS))
 KERNEL_OBJECTS := $(addprefix $(KERNEL_OBJ)/,$(SELECTED_OBJS))
-KERNEL_RULES := $(CONFIG_MANIFEST) $(ROOT)/Makeconf.gnu $(CONF)/kernel.gnu.mk \
+KERNEL_RULES := $(CONFIG_MANIFEST) $(MAKE_DEFS) $(CONF)/kernel.gnu.mk \
     $(CONF)/mig.mk $(CONF)/$(ARCH)/flags.gnu.mk $(KERNEL_TEST_RULES)
 KERNEL_HEADERS := $(MIG_CLIENT_HEADERS)
 
@@ -42,22 +42,17 @@ source-flags = $(strip $(if $(filter $(ARCH)/%,$(call source-name,$(1))), \
 $(foreach obj,$(SELECTED_OBJS),$(if $(call source-name,$(obj)),, \
     $(error Missing $(obj)_SOURCE in config output)))
 
-# One rule per selected object is necessary because historical config emits
-# flat object names and per-object source paths rather than path-shaped names.
-define kernel-c-rule
-$(KERNEL_OBJ)/$(1): $(call source-path,$(1)) $(KERNEL_HEADERS) $(KERNEL_RULES)
-	mkdir -p $$(@D)
-	$(TARGET_CC) $(KERNEL_CFLAGS) $(KERNEL_CPPFLAGS) $(call source-flags,$(1)) -MMD -MP -c $$< -o $$@
-endef
-
-define kernel-asm-rule
-$(KERNEL_OBJ)/$(1): $(call source-path,$(1)) $(KERNEL_HEADERS) $(KERNEL_RULES)
-	mkdir -p $$(@D)
-	$(TARGET_CC) $(KERNEL_CFLAGS) $(KERNEL_CPPFLAGS) $(KERNEL_AS_CPPFLAGS) -x assembler-with-cpp -MMD -MP -c $$< -o $$@
-endef
-
-$(foreach obj,$(filter $(COBJS),$(SELECTED_OBJS)),$(eval $(call kernel-c-rule,$(obj))))
-$(foreach obj,$(filter $(SOBJS),$(SELECTED_OBJS)),$(eval $(call kernel-asm-rule,$(obj))))
+# Static target groups. Secondary expansion resolves the original config's
+# per-object source declaration; no dynamically generated makefile rules.
+KERNEL_C_OBJS := $(addprefix $(KERNEL_OBJ)/,$(filter $(COBJS),$(SELECTED_OBJS)))
+KERNEL_S_OBJS := $(addprefix $(KERNEL_OBJ)/,$(filter $(SOBJS),$(SELECTED_OBJS)))
+.SECONDEXPANSION:
+$(KERNEL_C_OBJS): $$(call source-path,$$(@F)) $(KERNEL_HEADERS) $(KERNEL_RULES)
+	mkdir -p $(@D)
+	$(TARGET_CC) $(KERNEL_CFLAGS) $(KERNEL_CPPFLAGS) $(call source-flags,$(@F)) -MMD -MP -c $< -o $@
+$(KERNEL_S_OBJS): $$(call source-path,$$(@F)) $(KERNEL_HEADERS) $(KERNEL_RULES)
+	mkdir -p $(@D)
+	$(TARGET_CC) $(KERNEL_CFLAGS) $(KERNEL_CPPFLAGS) $(KERNEL_AS_CPPFLAGS) -x assembler-with-cpp -MMD -MP -c $< -o $@
 
 ifeq ($(strip $(KERNEL_TEST_RULES)),)
 KERNEL_ELF := $(BUILD_DIR)/mach_kernel.elf

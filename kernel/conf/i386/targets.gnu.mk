@@ -1,4 +1,6 @@
-# i386 compile-only bring-up. Configuration is shared in config.mk.
+# i386 remains a compile-only bring-up; no bootable kernel is implied.
+$(call dir-target,$(KERNEL)): kernel-smoke mig-smoke
+.PHONY: kernel-smoke
 TARGET_FLAGS := --target=$(TARGET_TRIPLE) -ffreestanding -fno-builtin \
     -fno-stack-protector -fno-pic -fno-pie -fno-omit-frame-pointer \
     -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-sse -mno-mmx -msoft-float

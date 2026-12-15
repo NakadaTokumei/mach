@@ -1,0 +1,50 @@
+#
+# Mach Operating System
+# Copyright (c) 1993,1992 Carnegie Mellon University
+# All Rights Reserved.
+#
+# Permission to use, copy, modify and distribute this software and its
+# documentation is hereby granted, provided that both the copyright
+# notice and this permission notice appear in all copies of the
+# software, derivative works or modified versions, and any portions
+# thereof, and that both notices appear in supporting documentation.
+#
+# CARNEGIE MELLON ALLOWS FREE USE OF THIS SOFTWARE IN ITS "AS IS"
+# CONDITION.  CARNEGIE MELLON DISCLAIMS ANY LIABILITY OF ANY KIND FOR
+# ANY DAMAGES WHATSOEVER RESULTING FROM THE USE OF THIS SOFTWARE.
+#
+# Carnegie Mellon requests users of this software to return to
+#
+#  Software Distribution Coordinator  or  Software.Distribution@CS.CMU.EDU
+#  School of Computer Science
+#  Carnegie Mellon University
+#  Pittsburgh PA 15213-3890
+#
+# any improvements or extensions that they make and grant Carnegie Mellon
+# the rights to redistribute these changes.
+#
+#
+# Public header staging shared by independent host tools and configuration.
+ifndef MACH_HEADER_RULES
+MACH_HEADER_RULES := 1
+
+HOST_INC := $(HOST)/include
+HOST_MACH_INC := -I$(HOST_INC)
+HOST_HEADERS := $(HOST_INC)/mach/machine \
+    $(patsubst $(KERNEL)/mach/%.h,$(HOST_INC)/mach/%.h,$(wildcard $(KERNEL)/mach/*.h))
+
+# Host utilities use the historical i386 Mach layout, not host libc overrides.
+$(HOST_INC)/mach/machine: | $(KERNEL)/mach/i386/vm_types.h
+	mkdir -p $(@D)
+	ln -sfn $(KERNEL)/mach/i386 $@
+$(HOST_INC)/mach/%.h: $(KERNEL)/mach/%.h
+	mkdir -p $(@D)
+	ln -sfn $< $@
+
+# Private and public target namespaces are distinct.
+$(TARGET_INC)/machine: $(KERNEL)/$(ARCH)
+$(TARGET_INC)/mach/machine: $(KERNEL)/mach/$(ARCH)
+$(TARGET_HEADERS):
+	mkdir -p $(@D)
+	ln -sfn $< $@
+endif

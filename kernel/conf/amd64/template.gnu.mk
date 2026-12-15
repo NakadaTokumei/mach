@@ -3,7 +3,7 @@ include $(ROOT)/kernel/conf/amd64/flags.gnu.mk
 
 KERNEL_ARCH_CPPFLAGS := -DAMD64_IPC_BOOT -DAMD64_SCHED_BOOT -DAMD64_USER_TRAPS
 KERNEL_AS_CPPFLAGS := -DAMD64_VM_BOOT
-KERNEL_EXTRA_RULES := $(ROOT)/user/libmach/amd64/build.gnu.mk
+KERNEL_EXTRA_RULES := $(ROOT)/user/Makefile
 KERNEL_MACHINE_CFLAGS := $(MACHINE_CFLAGS) -fcommon -Wno-extra-tokens \
     -Wno-ignored-qualifiers -Wno-deprecated-non-prototype
 KERNEL_LINKER_SCRIPT := $(KERNEL)/amd64/probe.ld

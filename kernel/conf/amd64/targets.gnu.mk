@@ -1,4 +1,7 @@
 # AMD64 target policy and module selection.
+# The bootable VM/IPC kernel is the normal AMD64 build.
+$(call dir-target,$(KERNEL)): mach-kernel
+
 include $(ROOT)/kernel/conf/amd64/flags.gnu.mk
 MACHINE_OBJS := descriptor.o segmentation.o segments.o trap.o trap_entry.o \
     console.o context.o cswitch.o pmap.o physmem.o pmap_hw.o mach_pmap.o

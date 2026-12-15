@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def plan(out, *args):
+def plan(out, *args, cwd=ROOT):
     env = os.environ.copy()
     for key in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "GNUMAKEFLAGS"):
         env.pop(key, None)
@@ -17,7 +17,7 @@ def plan(out, *args):
     # because the real config directory does not exist in a fresh dry-run.
     return subprocess.check_output(
         ["make", "--no-print-directory", "-n", "MAKE=echo", f"OUT={out}", *args],
-        cwd=ROOT, env=env, text=True, stderr=subprocess.STDOUT,
+        cwd=cwd, env=env, text=True, stderr=subprocess.STDOUT,
     )
 
 
@@ -40,6 +40,51 @@ def main():
         exclude(normal, "qemu-system", "/mach-amd64-probe.elf", "/mig-smoke/",
                 "/configured-objects/", "/mach-objects/", "/mig-objects/")
 
+        # The directory aggregate derives its outputs from the leaf Makefiles.
+        host = plan(out, "ARCH=amd64", "host-tools")
+        require(host, "/bin/migcom", "/bin/config", "/bin/makeboot", "/bin/doconf")
+        exclude(host, "-f Makefile.internal", "files.bootstrap")
+        host_dir = plan(out, "ARCH=amd64", "build-dir/kernel/src")
+        assert host == host_dir, "host-tools and directory aggregate differ"
+
+        # A module owns its real recipes even when invoked directly.
+        for module, outputs, unrelated in (
+            ("doconf", ("/bin/doconf",), ("/bin/config", "/bin/migcom", "/bin/makeboot")),
+            ("config", ("/bin/config", "gram.y", "parse.l"), ("/bin/doconf", "/bin/migcom", "/bin/makeboot")),
+            ("mig", ("/bin/migcom", "parser.y", "lexxer.l"), ("/bin/config", "/bin/doconf", "/bin/makeboot")),
+            ("makeboot", ("/bin/makeboot", "i386/exec.c"), ("/bin/config", "/bin/migcom", "/bin/doconf")),
+        ):
+            direct = plan(out, "ARCH=amd64", cwd=ROOT / "kernel/src" / module)
+            selected = plan(out, "ARCH=amd64", f"build-dir/kernel/src/{module}")
+            assert direct == selected, f"{module}: direct and parent rules differ"
+            require(direct, *outputs)
+            exclude(direct, *unrelated, "echo -C", "-f Makefile.internal")
+
+        # doconf alone must remain independent of the config parser and MIG.
+        target_config = plan(out, "ARCH=amd64", "target-config")
+        require(target_config, "/bin/doconf", f"{conf}/AMD64.tmp")
+        exclude(target_config, "bison -d", "flex -o", "/bin/config", "/bin/migcom")
+
+        # Configuration stages its inputs and invokes only the original tools.
+        config_only = plan(out, "ARCH=amd64", "configure")
+        require(config_only, "files.bootstrap", f"{conf}/conf/amd64/files",
+                f"{conf}/conf/amd64/template.mk", "/bin/config -o .. -c conf",
+                f"ln -sfn Makefile.internal {conf}/Makefile")
+        exclude(config_only, "/bin/migcom", "-f Makefile.internal", "qemu-system")
+        direct_conf = plan(out, "ARCH=amd64", "configure", cwd=ROOT / "kernel/conf")
+        require(direct_conf, "/bin/doconf", "/bin/config -o .. -c conf")
+        exclude(direct_conf, "/bin/migcom", "/bin/makeboot", "-f Makefile.internal")
+
+        # Multiple user goals must use one configured writer, not one per goal.
+        multi = plan(out, "ARCH=amd64", "all", "user-libmach", "user-rpc",
+                     "user-bootstrap")
+        assert multi.count(f"-C {conf} -f Makefile.internal") == 1, multi
+        user_only = plan(out, "ARCH=amd64", "user-libmach", "user-rpc",
+                         "user-bootstrap")
+        assert user_only.count(f"-C {conf} -f Makefile.internal") == 1, user_only
+        require(user_only, "user-libmach user-rpc user-bootstrap")
+        exclude(user_only, "VM_BOOT_PORT_MIG=1 all")
+
         core = plan(out, "ARCH=amd64", "check-core")
         require(core, "/mach-amd64-probe.elf", "/mach-objects/", "makeboot.py")
         exclude(core, "bison -d", "flex -o", "-f Makefile.internal", "qemu-system")
@@ -59,7 +104,7 @@ def main():
         require(legacy, "/i386/smoke/strings.o", "/i386/smoke/_setjmp.o",
                 "/i386/smoke/abi.o", "/i386/mig-smoke")
         exclude(legacy, "-f Makefile.internal", "files.bootstrap")
-    print("GNU Make root orchestration / config handoff / separate checks: PASS (dry-run)")
+    print("GNU Make directory aggregates / isolated leaf entry / config handoff: PASS (dry-run)")
 
 
 if __name__ == "__main__":

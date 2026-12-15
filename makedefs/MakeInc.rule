@@ -1,0 +1,61 @@
+# Select the ODE-style rule set by compiler type.
+ifeq ($(CCTYPE),target)
+include $(ROOT)/makedefs/MakeInc.target
+else
+# ODE-style host module rules. One PROGRAMS entry per module; the module
+# declares source groups and flags. Capture all local values at include time.
+# A module with an exceptional source path supplies its own explicit rule.
+ifneq ($(CCTYPE),host)
+$(error Host RULES_MK requires CCTYPE=host)
+endif
+ifneq ($(word 2,$(PROGRAMS)),)
+$(error Declare one host PROGRAMS entry per module)
+endif
+
+HOST_MODULE_RULES := $(SRCDIR)/Makefile $(MAKE_DEFS)
+HOST_MODULE_OBJS := $(addprefix $(OBJDIR)/,$(OFILES))
+
+.PHONY: $(call dir-target,$(SRCDIR))
+$(call dir-target,$(SRCDIR)): $(addprefix $(HOST_BIN)/,$(PROGRAMS) $(SCRIPTS))
+HOST_MODULE_C := $(addprefix $(OBJDIR)/,$(C_OFILES))
+HOST_MODULE_GEN := $(addprefix $(OBJDIR)/,$(GEN_OFILES))
+
+ifneq ($(strip $(HOST_MODULE_C)),)
+$(HOST_MODULE_C): $(OBJDIR)/%.o: $(SRCDIR)/%.c
+	mkdir -p $(@D)
+	$(HOST_COMPILE) $(LOCAL_CFLAGS) -MMD -MP -c $< -o $@
+endif
+ifneq ($(strip $(HOST_MODULE_GEN)),)
+$(HOST_MODULE_GEN): $(OBJDIR)/%.o: $(OBJDIR)/%.c
+	mkdir -p $(@D)
+	$(HOST_COMPILE) $(LOCAL_CFLAGS) -MMD -MP -c $< -o $@
+endif
+ifneq ($(strip $(HOST_MODULE_OBJS)),)
+$(HOST_MODULE_OBJS): private LOCAL_CFLAGS := $(INCFLAGS)
+$(HOST_MODULE_OBJS): $(HOST_MODULE_RULES) | $(HFILES)
+endif
+ifneq ($(strip $(PROGRAMS)),)
+$(addprefix $(HOST_BIN)/,$(PROGRAMS)): $(HOST_MODULE_OBJS) $(HOST_MODULE_RULES)
+	mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) -o $@
+endif
+ifneq ($(strip $(SCRIPTS)),)
+$(addprefix $(HOST_BIN)/,$(SCRIPTS)): $(HOST_BIN)/%: $(SRCDIR)/%.sh $(HOST_MODULE_RULES)
+	mkdir -p $(@D)
+	cp $< $@
+	chmod +x $@
+endif
+-include $(HOST_MODULE_OBJS:.o=.d)
+
+# No module declarations leak into the next include.
+PROGRAMS :=
+SCRIPTS :=
+OFILES :=
+C_OFILES :=
+GEN_OFILES :=
+HFILES :=
+INCFLAGS :=
+SRCDIR :=
+OBJDIR :=
+CCTYPE :=
+endif
